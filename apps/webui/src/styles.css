@@ -1,0 +1,15 @@
+/* homeAgent WebUI styles (k-webui-own): design tokens, primitives, feature modules, then app layout and avatars. */
+@import "tailwindcss";
+@import "@fontsource-variable/figtree";
+@import "./ui/tokens.css";
+@import "./ui/primitives.css";
+@import "./sidebar/sidebar.css";
+@import "./settings/shell.css";
+@import "./conversation/conversation.css";
+@import "./app.css";
+@import "./room-controls.css";
+@import "./avatar/avatar.css";
+@import "./genui/genui.css";
+@import "./dock/dock.css";
+@import "./command-palette.css";
+@import "./models-page.css";

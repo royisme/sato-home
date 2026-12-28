@@ -1,0 +1,402 @@
+/* homeAgent's own conversation styles (k-webui-own-3): the colours every part uses, the panel, its header, the
+   timeline and the composer. A message is in message.css and the cards are in cards.css; an importer needs this
+   file alone, before app.css, which sets the room's own sizes on the same class names.
+   A colour is the app's `--ha-*` token (ui/tokens.css, which follows the scheme) or a plain light value. */
+@import "./message.css";
+@import "./cards.css";
+
+:root {
+  --conv-canvas: var(--ha-bg-canvas);
+  --conv-card: var(--ha-bg-surface);
+  --conv-inset: var(--ha-bg-sunken);
+  --conv-hover: var(--ha-fill-hover);
+  --conv-text: var(--ha-text-primary);
+  --conv-muted: var(--ha-text-secondary);
+  --conv-border: var(--ha-border-default);
+  --conv-accent: var(--ha-focus);
+  --conv-danger: var(--ha-danger);
+  --conv-warning: var(--ha-warning);
+  --conv-question: var(--ha-accent-solid);
+  --conv-mono: var(--ha-font-mono);
+  --conv-ring: 0 0 0 2px var(--ha-focus);
+  --conv-gutter: 24px;
+}
+
+/* The panel and its header */
+.conversation-panel {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  background: var(--conv-canvas);
+  color: var(--conv-text);
+}
+.conversation-header {
+  display: flex;
+  min-height: 56px;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 12px;
+}
+.conversation-heading-group {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+}
+.conversation-title {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+.conversation-agent-heading {
+  min-width: 0;
+  margin: 0;
+  font: inherit;
+}
+.conversation-agent-name {
+  display: block;
+  overflow: hidden;
+  font-size: var(--ha-text-base);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.conversation-header-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+/* The timeline */
+.conversation-scroll {
+  min-height: 0;
+  flex: 1;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px var(--conv-gutter);
+  scrollbar-gutter: stable both-edges;
+}
+.virtual-chat-list {
+  position: relative;
+  width: 100%;
+  max-width: var(--ha-chat-column);
+  margin-inline: auto;
+}
+.virtual-chat-list-static {
+  display: flex;
+  flex-direction: column;
+}
+.virtual-chat-row {
+  display: flow-root;
+  min-width: 0;
+  padding-top: 12px;
+}
+.virtual-chat-row[data-grouped="true"] {
+  padding-top: 4px;
+}
+.virtual-chat-row-activity {
+  width: min(var(--ha-chat-column), calc(100% - 2 * var(--conv-gutter)));
+  box-sizing: border-box;
+  margin-inline: auto;
+  padding: 4px 0 8px;
+}
+/* The hour, over a line that comes after a pause. */
+.chat-time-mark {
+  display: block;
+  padding-bottom: 12px;
+  color: var(--conv-muted);
+  font-size: var(--ha-text-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  text-align: center;
+}
+
+/* The composer: the foot of the room, on the messages' column, with no box of its own. */
+.composer-wrap {
+  position: relative;
+  box-sizing: border-box;
+  padding: 12px var(--conv-gutter);
+  border-top: 1px solid var(--ha-border-default);
+}
+.composer-wrap:has(.composer-textarea:focus) {
+  border-top-color: var(--ha-border-strong);
+}
+.composer-wrap > * {
+  max-width: var(--ha-chat-column);
+  margin-inline: auto;
+}
+.composer-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.composer-stack:not(:empty) {
+  padding-bottom: 8px;
+}
+.composer {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--conv-text);
+}
+.composer-input-label {
+  display: block;
+  min-width: 0;
+}
+.composer-editor {
+  min-width: 0;
+}
+.composer-textarea {
+  display: block;
+  width: 100%;
+  min-height: 24px;
+  max-height: 220px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--ha-text-lg);
+  line-height: var(--ha-leading-message);
+  overflow-wrap: anywhere;
+  resize: none;
+}
+.composer-textarea::placeholder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--conv-muted);
+  opacity: 1;
+}
+.composer-toolbar {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+}
+/* The icon stands on the column's edge, its hover fill around it. */
+.composer-button {
+  margin-inline-start: -6px;
+}
+.composer-primary-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: auto;
+}
+.voice-button {
+  display: inline-grid;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ha-radius-md);
+  background: var(--ha-accent-solid);
+  color: var(--ha-on-accent);
+  cursor: pointer;
+}
+.voice-button:hover:not(:disabled) {
+  background: var(--ha-accent-solid-hover);
+}
+.voice-button:active:not(:disabled) {
+  scale: 0.98;
+}
+.voice-button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.composer-spinner {
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: conv-spin 800ms linear infinite;
+}
+.composer-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.composer-attachment {
+  display: flex;
+  min-width: 0;
+  max-width: min(100%, 260px);
+  box-sizing: border-box;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  border-radius: var(--ha-radius-md);
+  background: var(--conv-inset);
+}
+.composer-attachment .attachment-file-visual {
+  width: 30px;
+  height: 30px;
+}
+.composer-attachment .attachment-file-copy {
+  flex: 1;
+}
+.composer-attachment[data-upload="failed"] {
+  background: var(--ha-danger-soft);
+}
+.composer-attachment[data-upload="failed"] small {
+  color: var(--conv-danger);
+}
+.composer-upload-progress {
+  width: 96px;
+  height: 4px;
+  margin: 7px 0;
+  accent-color: var(--conv-accent);
+}
+/* Placed from `.composer`, so it stands above the draft's files too. */
+.mention-picker {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 12;
+  display: flex;
+  width: min(320px, 100%);
+  max-height: 260px;
+  box-sizing: border-box;
+  flex-direction: column;
+  padding: 6px;
+  border: 1px solid var(--conv-border);
+  border-radius: var(--ha-radius-md);
+  background: var(--conv-card);
+  box-shadow: var(--ha-shadow-overlay);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.mention-option {
+  display: flex;
+  min-width: 0;
+  flex: none;
+  align-items: baseline;
+  gap: 8px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: var(--ha-radius-sm);
+  background: transparent;
+  color: var(--conv-text);
+  font: inherit;
+  font-size: var(--ha-text-base);
+  line-height: 20px;
+  text-align: start;
+  cursor: pointer;
+}
+.mention-option[aria-selected="true"] {
+  background: var(--conv-hover);
+}
+.mention-option-name {
+  flex: none;
+  max-width: 70%;
+  overflow: hidden;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mention-option-detail {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--conv-muted);
+  font-size: var(--ha-text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A notice and the activity line */
+.ha-composer-notice {
+  --tone: var(--conv-accent);
+  display: flex;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--tone) 40%, var(--conv-border));
+  border-radius: var(--ha-radius-md);
+  background: color-mix(in srgb, var(--tone) 9%, var(--conv-card));
+  color: var(--conv-text);
+  font-size: var(--ha-text-sm);
+  line-height: 20px;
+}
+.ha-composer-notice[data-tone="danger"] {
+  --tone: var(--conv-danger);
+}
+.ha-composer-notice[data-tone="warning"] {
+  --tone: var(--conv-warning);
+}
+.ha-composer-notice > p {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.ha-activity-indicator {
+  display: inline-flex;
+  max-width: 100%;
+  box-sizing: border-box;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 12px 3px 4px;
+  border: 1px solid var(--conv-border);
+  border-radius: var(--ha-radius-pill);
+  background: var(--conv-card);
+  color: var(--conv-muted);
+  font-size: var(--ha-text-sm);
+  line-height: 20px;
+}
+.ha-activity-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.voice-button:focus-visible {
+  outline: 0;
+  box-shadow: var(--conv-ring);
+}
+
+@keyframes conv-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (max-width: 720px) {
+  :root {
+    --conv-gutter: 12px;
+  }
+  .conversation-scroll {
+    scrollbar-gutter: auto;
+  }
+  .composer-textarea {
+    font-size: var(--ha-text-field-phone);
+  }
+  .composer-attachment {
+    max-width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-spinner {
+    animation: none;
+  }
+  .voice-button:active:not(:disabled) {
+    scale: none;
+  }
+}

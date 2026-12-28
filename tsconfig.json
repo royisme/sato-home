@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noEmit": true,
+    // pi loads the approval extension as a .ts file by path and its loader wants the real specifier.
+    "allowImportingTsExtensions": true,
+    "skipLibCheck": true,
+    "types": ["bun"]
+  },
+  "include": ["apps/gateway/src", "apps/gateway/test", "scripts/doctor.ts"]
+}

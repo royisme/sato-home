@@ -1,0 +1,403 @@
+/* Bot avatar, picker and maker styles (k-avatar-1, k-webui-avatar-1): colours come from the roles of ui/tokens.css. */
+
+/* A figure has no circle behind it and may overflow its slot. */
+.ha-avatar {
+  position: relative;
+  display: inline-block;
+  flex: none;
+}
+
+.ha-avatar-figure {
+  position: absolute;
+  pointer-events: none;
+}
+
+.ha-avatar-letter {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--ha-fill-active);
+  color: var(--ha-text-primary);
+  font-weight: var(--ha-weight-semibold);
+  line-height: 1;
+}
+
+.ha-avatar-img,
+.ha-avatar-canvas {
+  display: block;
+  border-radius: 50%;
+  object-fit: cover;
+  flex: none;
+}
+
+/* The setup sits beside the name: the avatar, the name field (when creating), the three buttons, then the
+ * panel across both columns. */
+.ha-bot-identity {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  column-gap: 20px;
+  row-gap: var(--ha-space-2);
+  align-items: center;
+}
+
+.ha-bot-identity > .ui-field {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.ha-picker {
+  display: contents;
+}
+
+.ha-picker-preview {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  width: 72px;
+  height: 72px;
+}
+
+.ha-picker-actions {
+  grid-column: 2;
+  grid-row: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ha-space-2);
+}
+
+/* An existing bot has no name field: the buttons are centred beside the avatar. */
+.ha-bot-identity:not(:has(> .ui-field)) .ha-picker-actions {
+  grid-row: 1 / span 2;
+}
+
+.ha-picker-change[aria-expanded="true"] .ha-disclosure {
+  transform: rotate(180deg);
+}
+
+@media (max-width: 719px) {
+  .ha-picker-actions .ui-button {
+    min-height: var(--ha-control-xl);
+    padding-inline: var(--ha-space-2);
+  }
+}
+
+.ha-picker-panel {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ha-space-4);
+  margin-top: var(--ha-space-3);
+  padding: var(--ha-space-4);
+  background: var(--ha-bg-surface);
+  border-radius: var(--ha-radius-md);
+  min-width: 0;
+}
+
+.ha-picker-group {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.ha-picker-group legend,
+.ha-picker-own-title {
+  margin: 0;
+  padding: 0 0 var(--ha-space-2);
+  font-size: var(--ha-text-sm);
+  font-weight: var(--ha-weight-semibold);
+}
+
+.ha-picker-tiles,
+.ha-picker-own-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ha-space-1);
+}
+
+.ha-picker-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ha-space-2);
+  box-sizing: border-box;
+  border: 2px solid transparent;
+  border-radius: var(--ha-radius-md);
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--ha-text-sm);
+  cursor: pointer;
+}
+
+.ha-picker-shape .ha-picker-tile {
+  width: 65px;
+  height: 52px;
+}
+
+.ha-picker-color .ha-picker-tile {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+}
+
+.ha-picker-material .ha-picker-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+}
+
+.ha-picker-material .ha-picker-tile {
+  height: 92px;
+}
+
+.ha-picker-expression .ha-picker-tile {
+  width: 50px;
+  height: 52px;
+}
+
+.ha-picker-mine {
+  width: 52px;
+  height: 52px;
+}
+
+.ha-picker-mine img {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.ha-picker-tile:has(input:checked),
+.ha-picker-tile[aria-pressed="true"] {
+  border-color: var(--ha-accent-solid);
+}
+
+.ha-picker-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.ha-picker-tile:has(input:focus-visible),
+.ha-picker-mine:focus-visible,
+.ha-picker-custom:has(input:focus-visible),
+.ha-maker-dialog :focus-visible {
+  outline: 2px solid var(--ha-accent-solid);
+  outline-offset: 2px;
+}
+
+.ha-picker-swatch {
+  width: 24px;
+  height: 24px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 1px solid var(--ha-border-default);
+  background: var(--light);
+}
+
+:root[data-color-scheme="dark"] .ha-picker-swatch {
+  background: var(--dark);
+}
+
+.ha-picker-custom {
+  display: flex;
+  flex-basis: 100%;
+  align-items: center;
+  gap: var(--ha-space-2);
+  margin-left: var(--ha-space-1);
+  font-size: var(--ha-text-sm);
+  color: var(--ha-text-secondary);
+  cursor: pointer;
+}
+
+/* An unchosen custom colour is an empty dashed circle; a chosen one shows itself. */
+.ha-picker-custom input {
+  appearance: none;
+  width: 28px;
+  height: 28px;
+  box-sizing: border-box;
+  padding: 0;
+  border: 1px dashed var(--ha-border-strong);
+  border-radius: 50%;
+  background: none;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.ha-picker-custom input::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.ha-picker-custom input::-webkit-color-swatch {
+  border: 0;
+  opacity: 0;
+}
+
+.ha-picker-custom[data-on] input::-webkit-color-swatch {
+  opacity: 1;
+}
+
+.ha-picker-own {
+  border-top: 1px solid var(--ha-border-default);
+  padding-top: var(--ha-space-4);
+}
+
+.ha-picker-own-row {
+  gap: var(--ha-space-2);
+}
+
+.ha-maker-hint {
+  margin: 0 0 var(--ha-space-2);
+  color: var(--ha-text-secondary);
+}
+
+.ha-picker-error,
+.ha-maker-error {
+  color: var(--ha-danger);
+  margin: var(--ha-space-2) 0 0;
+}
+
+.ha-maker-status {
+  color: var(--ha-success);
+  margin: 0;
+}
+
+.ha-maker-dialog {
+  width: min(560px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: var(--ha-space-4);
+  overflow: auto;
+}
+
+.ha-maker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ha-maker-step {
+  margin-top: var(--ha-space-6);
+}
+
+.ha-maker-step h3 {
+  margin: 0 0 var(--ha-space-2);
+  font-size: var(--ha-text-base);
+  font-weight: var(--ha-weight-semibold);
+  line-height: var(--ha-leading-base);
+}
+
+.ha-maker-prompt {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--ha-space-1);
+  margin-bottom: var(--ha-space-3);
+}
+
+.ha-maker-prompt label,
+.ha-maker-file,
+.ha-maker-slider,
+.ha-maker-hint,
+.ha-maker-status,
+.ha-maker-error {
+  font-size: var(--ha-text-sm);
+  line-height: var(--ha-leading-sm);
+}
+
+.ha-maker-prompt textarea {
+  resize: vertical;
+}
+
+/* The browser's own file field, its button in the look of ours. */
+.ha-maker-file input {
+  max-width: 100%;
+  color: var(--ha-text-secondary);
+  font: inherit;
+}
+
+.ha-maker-file input::file-selector-button {
+  min-height: var(--ha-control-md);
+  margin-inline-end: var(--ha-space-2);
+  border: 1px solid var(--ha-border-default);
+  border-radius: var(--ha-radius-md);
+  background: var(--ha-bg-surface);
+  padding: 0 var(--ha-space-3);
+  color: var(--ha-text-primary);
+  font: inherit;
+  font-weight: var(--ha-weight-medium);
+  cursor: pointer;
+}
+
+.ha-maker-file input:hover::file-selector-button {
+  background: var(--ha-fill-hover);
+}
+
+.ha-maker-file input:focus-visible {
+  outline: 2px solid var(--ha-focus);
+  outline-offset: 2px;
+}
+
+.ha-maker-files {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.ha-maker-file {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ha-maker-preview-row {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 10px;
+}
+
+.ha-maker-sliders {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  gap: 8px 16px;
+  margin-bottom: 10px;
+}
+
+.ha-maker-slider {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ha-maker-slider input {
+  width: 100%;
+}
+
+.ha-maker-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.ha-picker-custom[data-on] input {
+  border-color: var(--ha-accent-solid);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ha-maker-dialog button {
+    transition:
+      border-color 120ms ease,
+      box-shadow 120ms ease;
+  }
+}

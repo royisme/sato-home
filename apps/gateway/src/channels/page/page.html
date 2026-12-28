@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>homeAgent</title>
+		<style>
+			:root {
+				color-scheme: light dark;
+			}
+			body {
+				font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+				font-size: 13px;
+				margin: 1.2rem;
+				max-width: 60rem;
+			}
+			h2 {
+				font-size: 13px;
+				text-transform: uppercase;
+				letter-spacing: 0.08em;
+				margin: 1.2rem 0 0.3rem;
+			}
+			button {
+				font: inherit;
+				padding: 0.4rem 0.9rem;
+			}
+			#prompt {
+				margin: 1rem 0;
+				padding: 0.8rem;
+				border: 1px solid #888;
+				border-radius: 6px;
+			}
+			#prompt[hidden] {
+				display: none;
+			}
+			#state,
+			#diag {
+				white-space: pre-wrap;
+				padding: 0.5rem;
+				border-radius: 6px;
+				background: rgb(128 128 128 / 0.12);
+			}
+			#state .notification {
+				cursor: pointer;
+			}
+			#state .notification:hover {
+				text-decoration: underline;
+			}
+			pre#log {
+				background: #111;
+				color: #d8f5d8;
+				padding: 0.6rem;
+				max-height: 20rem;
+				overflow: auto;
+				border-radius: 6px;
+			}
+		</style>
+	</head>
+	<body>
+		<h1>homeAgent</h1>
+		<div id="prompt">
+			<button id="enable">Enable sound and microphone</button>
+			<span id="prompt-note">Browsers need one click before a page may play or record audio.</span>
+		</div>
+		<h2>Status</h2>
+		<div id="state">not connected</div>
+		<h2>Microphone and playback</h2>
+		<div id="diag">not started</div>
+		<h2>Log</h2>
+		<pre id="log"></pre>
+		<script>
+			// The gateway serves this page with its per-process token; the socket is refused without it.
+			const TOKEN = "__TOKEN__";
+			const SAMPLE_RATE = 16000;
+			const HEADER_BYTES = 12;
+			const ACK_INTERVAL_MS = 100;
+
+			const logEl = document.getElementById("log");
+			const stateEl = document.getElementById("state");
+			const diagEl = document.getElementById("diag");
+			const promptEl = document.getElementById("prompt");
+
+			let audioCtx = null;
+			let socket = null;
+			let track = null;
+			let stream = null;
+			let capture = null;
+			/** The generation the server last stopped us at; frames older than this are dropped. */
+			let playGeneration = 0;
+			/** When the audio scheduled so far ends, in AudioContext seconds. */
+			let nextStart = 0;
+			/** The utterance being played: its timeline turns the context clock into the ack in ms. */
+			let play = null;
+			/** The notifications of the announcement being played, from the `announcement` message. */
+			let announcement = null;
+			let dropped = 0;
+			const sources = new Set();
+
+			function log(line) {
+				const stamp = new Date().toISOString().slice(11, 23);
+				logEl.textContent += `${stamp} ${line}\n`;
+				logEl.scrollTop = logEl.scrollHeight;
+			}
+
+			function send(message) {
+				if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+			}
+
+			function describe() {
+				const settings = track ? track.getSettings() : {};
+				const applied = ["echoCancellation", "noiseSuppression", "autoGainControl"]
+					.map((name) => `${name}: ${settings[name] === undefined ? "not reported" : settings[name]}`)
+					.join(", ");
+				diagEl.textContent = [
+					`audioContext.state: ${audioCtx ? audioCtx.state : "none"}`,
+					`applied constraints: ${applied}`,
+					`playback generation: ${playGeneration}`,
+					`dropped frames of an older generation: ${dropped}`,
+				].join("\n");
+			}
+
+			function sendClientState() {
+				const settings = track ? track.getSettings() : {};
+				send({
+					type: "client_state",
+					visible: document.visibilityState === "visible",
+					audioContextState: audioCtx ? audioCtx.state : "none",
+					aec: {
+						echoCancellation: settings.echoCancellation,
+						noiseSuppression: settings.noiseSuppression,
+						autoGainControl: settings.autoGainControl,
+					},
+				});
+				describe();
+			}
+
+			function stopSources() {
+				for (const source of sources) {
+					try {
+						source.stop();
+					} catch {
+						/* already ended */
+					}
+				}
+				sources.clear();
+			}
+
+			/** The reply was stopped: nothing more of this generation may sound. */
+			function stopPlayback(generation) {
+				playGeneration = generation;
+				stopSources();
+				if (play) {
+					clearInterval(play.timer);
+					play = null;
+				}
+				nextStart = 0;
+				log(`audio stopped (stop_playback, generation ${generation}) at ${new Date().toISOString()}`);
+			}
+
+			/**
+			 * The ack says how many ms really played. Rounded up, so an ack after Playback.finish() covers
+			 * the audio sent and the server can end the reply's playing state; only ever grows.
+			 */
+			function sendAck(utterance, ms) {
+				if (ms <= utterance.acked) return;
+				utterance.acked = ms;
+				send({ type: "playback_ack", generation: utterance.generation, utteranceId: utterance.utteranceId, playedMs: ms });
+			}
+
+			/**
+			 * The chunks of this utterance that have played. Each chunk keeps its own start time, so a gap
+			 * left by a late TTS chunk is not counted as played (the TTS is 1.4-2.4 s behind sometimes).
+			 */
+			function playedMs(utterance, now) {
+				let played = utterance.doneMs;
+				for (const chunk of utterance.chunks) {
+					played += Math.min(chunk.ms, Math.max(0, (now - chunk.startAt) * 1000));
+				}
+				return Math.min(utterance.ms, played);
+			}
+
+			/**
+			 * The announcement this utterance speaks, once it has played out: the owner heard it, so each
+			 * of its notifications is acknowledged. The scheduler's 10 s ack window closes on that, and a
+			 * notification stays pending only if the owner cut the announcement off.
+			 */
+			function acknowledgeAnnouncement(utterance) {
+				if (announcement === null || announcement.utteranceId !== utterance.utteranceId) return;
+				for (const notificationId of announcement.ids) send({ type: "ack", notificationId });
+				log(`announcement acknowledged (utterance ${utterance.utteranceId}, ${announcement.ids.length} notifications)`);
+				announcement = null;
+			}
+
+			/** Every 100 ms while playing, then once more when the last scheduled chunk has finished. */
+			function ackTick(utterance) {
+				if (play !== utterance) return;
+				const now = audioCtx.currentTime;
+				// Chunks that ended fold into doneMs, so the queue stays short on a long reply.
+				while (utterance.chunks.length > 0) {
+					const chunk = utterance.chunks[0];
+					if (now < chunk.startAt + chunk.ms / 1000) break;
+					utterance.doneMs += chunk.ms;
+					utterance.chunks.shift();
+				}
+				if (now >= utterance.endAt) {
+					sendAck(utterance, Math.ceil(utterance.ms));
+					clearInterval(utterance.timer);
+					utterance.timer = null;
+					log(`audio stopped (played out, utterance ${utterance.utteranceId}) at ${new Date().toISOString()}`);
+					acknowledgeAnnouncement(utterance);
+					return;
+				}
+				sendAck(utterance, Math.ceil(playedMs(utterance, now)));
+			}
+
+			function playFrame(bytes) {
+				const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+				const generation = view.getUint32(0);
+				const utteranceId = view.getUint32(4);
+				if (generation < playGeneration) {
+					dropped++;
+					return;
+				}
+				playGeneration = generation;
+				const pcm = bytes.subarray(HEADER_BYTES);
+				const frames = pcm.byteLength >> 1;
+				if (frames === 0) return;
+
+				const buffer = audioCtx.createBuffer(1, frames, SAMPLE_RATE);
+				const channel = buffer.getChannelData(0);
+				for (let i = 0; i < frames; i++) channel[i] = view.getInt16(HEADER_BYTES + i * 2, true) / 32768;
+
+				const startAt = Math.max(audioCtx.currentTime + 0.01, nextStart);
+				// A new utterance (or a new generation) starts its own timeline; the old one is acked whole.
+				if (play === null || play.utteranceId !== utteranceId || play.generation !== generation) {
+					if (play !== null) {
+						sendAck(play, Math.ceil(play.ms));
+						clearInterval(play.timer);
+					}
+					play = {
+						generation,
+						utteranceId,
+						endAt: startAt,
+						ms: 0,
+						acked: 0,
+						doneMs: 0,
+						chunks: [],
+						timer: null,
+					};
+					log(`audio starts (utterance ${utteranceId}) at ${new Date().toISOString()}`);
+				}
+				const source = audioCtx.createBufferSource();
+				source.buffer = buffer;
+				source.connect(audioCtx.destination);
+				source.start(startAt);
+				sources.add(source);
+				source.onended = () => sources.delete(source);
+
+				nextStart = startAt + buffer.duration;
+				play.endAt = nextStart;
+				play.ms += buffer.duration * 1000;
+				play.chunks.push({ startAt, ms: buffer.duration * 1000 });
+				if (play.timer === null) play.timer = setInterval(() => ackTick(play), ACK_INTERVAL_MS);
+			}
+
+			function showState(state) {
+				const line = (text) => {
+					const element = document.createElement("div");
+					element.textContent = text;
+					return element;
+				};
+				const lines = [line(`voice: ${state.voice}`)];
+				lines.push(line(`tasks: ${state.tasks.length === 0 ? "none" : ""}`));
+				for (const task of state.tasks) {
+					lines.push(
+						line(`  ${task.taskId} ${task.projectId} ${task.state} (${task.phase}, r${task.revision}) ${task.latestEvidence}`),
+					);
+				}
+				lines.push(line(`pending requests: ${state.requests.length === 0 ? "none" : ""}`));
+				for (const request of state.requests) lines.push(line(`  ${request.requestId} ${request.taskId}: ${request.prompt}`));
+				lines.push(line(`notifications: ${state.notifications.length === 0 ? "none" : ""}`));
+				for (const notification of state.notifications) {
+					const item = line(`  ${notification.kind} ${notification.taskId} r${notification.revision}: ${notification.text}`);
+					// A click on the item acknowledges it, as playing its announcement through does.
+					item.className = "notification";
+					item.title = "acknowledge";
+					item.addEventListener("click", () => {
+						log(`notification acknowledged (${notification.id})`);
+						send({ type: "ack", notificationId: notification.id });
+					});
+					lines.push(item);
+				}
+				stateEl.replaceChildren(...lines);
+			}
+
+			function teardown() {
+				if (capture) {
+					capture.port.onmessage = null;
+					capture.disconnect();
+					capture = null;
+				}
+				if (stream) {
+					for (const t of stream.getTracks()) t.stop();
+					stream = null;
+				}
+				if (socket) {
+					socket.close();
+					socket = null;
+				}
+				if (play) {
+					clearInterval(play.timer);
+					play = null;
+				}
+				stopSources();
+				if (audioCtx) {
+					audioCtx.close();
+					audioCtx = null;
+				}
+			}
+
+			document.getElementById("enable").addEventListener("click", async () => {
+				try {
+					teardown();
+					playGeneration = 0;
+					nextStart = 0;
+					dropped = 0;
+					announcement = null;
+					audioCtx = new AudioContext({ sampleRate: SAMPLE_RATE });
+					await audioCtx.resume();
+					await audioCtx.audioWorklet.addModule("/worklet.js");
+					stream = await navigator.mediaDevices.getUserMedia({
+						audio: {
+							echoCancellation: true,
+							noiseSuppression: true,
+							autoGainControl: true,
+							channelCount: 1,
+							sampleRate: SAMPLE_RATE,
+						},
+					});
+					track = stream.getAudioTracks()[0];
+					capture = new AudioWorkletNode(audioCtx, "pcm16-capture");
+					audioCtx.createMediaStreamSource(stream).connect(capture);
+					// The worklet is pulled by a muted sink: it must run, but its input is never played.
+					capture.connect(audioCtx.destination);
+					capture.port.onmessage = (event) => {
+						if (!socket || socket.readyState !== WebSocket.OPEN) return;
+						socket.send(event.data);
+					};
+
+					socket = new WebSocket(`ws://${location.host}/ws?token=${encodeURIComponent(TOKEN)}`);
+					socket.binaryType = "arraybuffer";
+					socket.addEventListener("open", () => {
+						log("websocket open");
+						promptEl.hidden = true;
+						sendClientState();
+					});
+					socket.addEventListener("message", (event) => {
+						if (typeof event.data !== "string") {
+							playFrame(new Uint8Array(event.data));
+							return;
+						}
+						const message = JSON.parse(event.data);
+						if (message.type === "stop_playback") stopPlayback(message.generation);
+						else if (message.type === "announcement") announcement = { utteranceId: message.utteranceId, ids: message.ids };
+						else if (message.type === "state") showState(message);
+					});
+					socket.addEventListener("close", (event) => {
+						log(`websocket closed (code ${event.code})`);
+						stateEl.textContent = "not connected";
+						promptEl.hidden = false;
+					});
+					document.onvisibilitychange = sendClientState;
+					describe();
+				} catch (error) {
+					log(`start failed: ${error}`);
+				}
+			});
+		</script>
+	</body>
+</html>

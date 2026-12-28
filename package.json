@@ -1,0 +1,45 @@
+{
+  "name": "sato-home",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "webui:build": "cd apps/webui && pnpm install --frozen-lockfile && pnpm build",
+    "webui:check": "cd apps/webui && pnpm exec tsc --noEmit -p tsconfig.json && pnpm lint && pnpm test",
+    "test": "bun test",
+    "start": "bun run apps/gateway/src/main.ts",
+    "doctor": "bun scripts/doctor.ts",
+    "check": "bun scripts/check-file-size.ts && bun scripts/check-standards.ts && bun scripts/check-public.ts && bun scripts/gen-config-doc.ts --check && bun scripts/gen-features-doc.ts --check && bun run typecheck && bun test ./apps/gateway && bun test ./scripts/check-standards.test.ts && bun test ./scripts/check-public.test.ts && bun run webui:check"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "1.9.0",
+    "@anthropic-ai/claude-agent-sdk": "0.3.318",
+    "@anthropic-ai/sandbox-runtime": "0.0.81",
+    "@earendil-works/pi-agent-core": "1.7.0",
+    "@earendil-works/pi-durable": "1.7.0",
+    "@earendil-works/pi-mcp": "1.7.0",
+    "@grammyjs/auto-retry": "2.0.2",
+    "@inquirer/confirm": "6.4.1",
+    "@inquirer/password": "5.3.1",
+    "@livekit/agents": "1.9.5",
+    "@livekit/agents-plugin-silero": "1.9.5",
+    "@livekit/rtc-node": "1.2.2",
+    "@ui-sdk/core": "0.1.0-beta.17",
+    "@ui-sdk/react": "0.1.0-beta.17",
+    "commander": "15.1.0",
+    "grammy": "1.46.0",
+    "livekit-server-sdk": "^2.19.3",
+    "marked": "18.2.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "sherpa-onnx-node": "2.0.3",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@commander-js/extra-typings": "15.1.0",
+    "@types/bun": "1.4.4",
+    "@types/react": "19.3.1",
+    "@types/react-dom": "19.3.0",
+    "typescript": "7.0.2"
+  }
+}

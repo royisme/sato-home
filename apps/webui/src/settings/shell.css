@@ -1,0 +1,389 @@
+/* Own settings-shell styles (k-webui-own, k-webui-settings-1): the section list and the page, provider rows/forms, the
+   model picker, the danger zone, and the bot setup panel. */
+
+.settings-modal-tabs-root {
+  height: 100%;
+  min-height: 0;
+}
+
+/* The frame of Chats: the list, then the pane, where only the page scrolls. */
+.app-settings-modal-shell {
+  display: grid;
+  min-height: 0;
+  height: 100%;
+  grid-template-columns: var(--ha-list-width) minmax(0, 1fr);
+}
+
+.settings-page-nav {
+  min-height: 0;
+  border-right: 1px solid var(--ha-border-default);
+  background: var(--ha-bg-sidebar);
+  padding: 0 var(--ha-space-3);
+  overflow-y: auto;
+}
+
+.settings-nav-title {
+  margin: 0;
+  padding: 17px var(--ha-space-2) 9px;
+  font-size: var(--ha-text-lg);
+  font-weight: var(--ha-weight-semibold);
+  line-height: var(--ha-leading-lg);
+}
+
+.settings-page-content {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  container: settings-page / inline-size;
+}
+
+.settings-page-column {
+  display: grid;
+  box-sizing: content-box;
+  max-width: 720px;
+  gap: 22px;
+  margin: 0 auto;
+  padding: var(--ha-space-6) var(--ha-space-6) 48px;
+}
+
+.settings-modal-header {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ha-space-3);
+}
+
+.settings-page-heading {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.settings-page-title {
+  margin: 0;
+  font-size: var(--ha-text-title);
+  font-weight: var(--ha-weight-semibold);
+  line-height: var(--ha-leading-title);
+  overflow-wrap: anywhere;
+}
+
+/* Focused by script when Settings opens and when a phone changes between the list and a page, so they draw no ring. */
+.settings-page-title:focus,
+.settings-nav-title:focus {
+  outline: none;
+}
+
+.settings-modal-description {
+  margin: 2px 0 0;
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-base);
+  line-height: var(--ha-leading-base);
+}
+
+.settings-page-back {
+  display: none;
+}
+
+.settings-page-back.is-nested {
+  display: inline-flex;
+  margin-inline-start: -8px;
+}
+
+.settings-modal-nav {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+
+.settings-modal-nav-heading {
+  padding: 16px 8px 4px;
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-sm);
+  line-height: var(--ha-leading-sm);
+}
+
+.settings-modal-nav .settings-modal-nav-item {
+  min-height: var(--ha-control-lg);
+  justify-content: flex-start;
+  padding-inline: var(--ha-space-2);
+  color: var(--ha-text-primary);
+  font-weight: var(--ha-weight-regular);
+}
+
+.settings-modal-nav .settings-modal-nav-item[aria-current="page"] {
+  color: var(--ha-text-selected);
+  font-weight: var(--ha-weight-medium);
+}
+
+.settings-value {
+  min-width: 160px;
+  max-width: 300px;
+}
+
+/* The whole row opens the page: the button lies under the row's words, which let the press through. */
+.integrations-hub-hitarea {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  border-radius: 0;
+}
+
+.integrations-hub-hitarea:focus-visible {
+  outline-offset: -2px;
+}
+
+.integrations-hub-hitarea:active:not(:disabled) {
+  scale: none;
+}
+
+.integrations-hub-hitarea ~ * {
+  position: relative;
+  pointer-events: none;
+}
+
+.server-settings-empty-row {
+  text-align: center;
+}
+
+.custom-provider-form,
+.custom-provider-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.custom-provider-form {
+  gap: 24px;
+}
+
+.custom-provider-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.custom-provider-rows-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.custom-provider-rows > .ui-button {
+  align-self: flex-start;
+}
+
+.custom-provider-row-inputs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.custom-provider-row-inputs > .ui-input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.custom-provider-submit-error {
+  margin-inline-end: auto;
+}
+
+.custom-provider-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 24px;
+}
+
+.ha-danger-zone {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 24px;
+  padding: 16px;
+  border: 1px solid var(--ha-danger);
+  border-radius: var(--ha-radius-lg);
+}
+
+.ha-danger-zone-title {
+  margin: 0 0 4px;
+  font-size: var(--ha-text-base);
+  font-weight: 600;
+  color: var(--ha-danger);
+}
+
+.ha-danger-zone-description {
+  margin: 0;
+  font-size: var(--ha-text-sm);
+  color: var(--ha-text-secondary);
+}
+
+.ha-model-picker {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 420px;
+}
+
+.ha-model-picker-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--ha-border-default);
+  border-radius: var(--ha-radius-lg);
+  background: var(--ha-bg-surface);
+  box-shadow: var(--ha-shadow-overlay);
+}
+
+.ha-model-picker-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ha-model-picker-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.ha-model-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.ha-model-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: var(--ha-radius-sm);
+  cursor: pointer;
+  font-size: var(--ha-text-sm);
+}
+
+.ha-model-picker-row:hover {
+  background: var(--ha-fill-hover);
+}
+
+.ha-model-picker-id {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ha-model-picker-empty {
+  margin: 0;
+  padding: 8px;
+  font-size: var(--ha-text-sm);
+  color: var(--ha-text-secondary);
+}
+
+.ha-bot-setup {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 768px;
+  box-sizing: border-box;
+  gap: var(--ha-space-4);
+  margin: 0 auto;
+  padding: var(--ha-space-6) var(--ha-space-6) 48px;
+}
+
+.ha-bot-setup-header {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ha-bot-setup-title {
+  margin: 0;
+  font-size: var(--ha-text-title);
+  font-weight: var(--ha-weight-semibold);
+  line-height: var(--ha-leading-title);
+  overflow-wrap: anywhere;
+}
+
+.ha-bot-setup-error {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--ha-radius-md);
+  font-size: var(--ha-text-sm);
+  color: var(--ha-danger);
+  background: color-mix(in oklch, var(--ha-danger) 8%, transparent);
+}
+
+.ha-bot-setup-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ha-bot-setup-count {
+  margin: 0;
+  align-self: flex-end;
+  font-size: var(--ha-text-xs);
+  color: var(--ha-text-secondary);
+}
+
+.ha-bot-setup-count[data-over="true"] {
+  color: var(--ha-danger);
+  font-weight: 600;
+}
+
+.ha-bot-setup-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* On a phone the list and the page show one at a time. */
+@media (max-width: 719px) {
+  .app-settings-modal-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .settings-page-nav {
+    border-right: 0;
+  }
+
+  .app-settings-modal-shell[data-page-open="true"] > .settings-page-nav,
+  .app-settings-modal-shell:not([data-page-open="true"]) > .settings-page-content {
+    display: none;
+  }
+
+  .settings-page-back {
+    display: inline-flex;
+  }
+
+  .settings-page-column {
+    padding: 12px 12px 40px;
+  }
+
+  .settings-modal-header {
+    gap: var(--ha-space-1);
+  }
+
+  .ha-danger-zone {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ha-bot-setup {
+    padding: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ha-model-picker-panel {
+    transition: none;
+    animation: none;
+  }
+}

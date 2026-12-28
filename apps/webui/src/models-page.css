@@ -1,0 +1,118 @@
+/* Settings' Models section (k-models-control-1, k-webui-settings-1): groups of the shared rows, the controls in columns
+   of one width, below the words when the page's column is narrow. */
+.models-page {
+  display: grid;
+  gap: 22px;
+}
+
+.models-note {
+  margin: 0;
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-sm);
+}
+
+.models-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ha-space-2);
+}
+
+.models-group {
+  display: grid;
+  gap: var(--ha-space-2);
+}
+
+.models-group > .ui-settings-section-heading {
+  padding-inline: var(--ha-space-4);
+}
+
+.models-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--ha-space-2);
+}
+
+.models-value {
+  width: 300px;
+}
+
+.models-group[data-pairs="true"] .models-value {
+  width: 236px;
+}
+
+.models-group[data-pairs="true"] .models-value:last-child {
+  margin-inline-end: 100px;
+}
+
+.models-thinking {
+  width: 92px;
+}
+
+.models-status {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ha-space-2);
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-sm);
+}
+
+.models-status[data-kind="saved"] {
+  color: var(--ha-success);
+}
+
+.models-status[data-kind="error"],
+.models-status[data-kind="expired"] {
+  color: var(--ha-danger);
+}
+
+.models-readonly {
+  display: grid;
+  max-width: 50%;
+  flex: none;
+  padding-inline: var(--ha-space-2);
+  font-size: var(--ha-text-base);
+  overflow-wrap: anywhere;
+  text-align: end;
+}
+
+@container settings-page (max-width: 640px) {
+  .models-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--ha-space-1);
+  }
+
+  .models-row-controls {
+    margin-inline: calc(-1 * var(--ha-space-2));
+  }
+
+  .models-value,
+  .models-group[data-pairs="true"] .models-value {
+    width: auto;
+    flex: 1 1 0;
+  }
+
+  .models-group[data-pairs="true"] .models-value:last-child {
+    margin-inline-end: 0;
+  }
+
+  .models-row .ui-value-text,
+  .models-readonly {
+    text-align: start;
+  }
+
+  /* The switch goes up to the title's line, so the model keeps its width. */
+  .models-row-controls > .ui-switch {
+    position: absolute;
+    top: 12px;
+    right: 16px;
+  }
+
+  .models-readonly {
+    max-width: none;
+    padding: 0;
+  }
+}

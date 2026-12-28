@@ -1,0 +1,6 @@
+#!/bin/bash
+# The unified CLI (docs/config-cli-design.md section 4): the TypeScript entry owns every command.
+# A direct bun run, never through a package script, so no environment file of the working directory loads into the CLI.
+set -eu
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+exec bun --no-env-file "$repo/apps/gateway/src/cli/main.ts" "$@"

@@ -1,0 +1,87 @@
+/* Own sidebar styles (k-webui-own): pinned strip, waiting group, and the agent context menu. */
+
+.sidebar-chat-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ha-space-2);
+  border-bottom: 1px solid var(--ha-border-default);
+  padding: var(--ha-space-1) var(--ha-space-3) var(--ha-space-3);
+}
+
+.sidebar-pinned-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sidebar-pinned-item {
+  min-width: 0;
+}
+
+.sidebar-pinned-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: var(--ha-radius-md);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+
+.sidebar-pinned-tile:hover {
+  background: var(--ha-fill-hover);
+}
+
+.sidebar-pinned-tile[aria-pressed="true"] {
+  background: var(--ha-fill-selected);
+  color: var(--ha-text-selected);
+}
+
+.sidebar-pinned-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ha-text-xs);
+  line-height: var(--ha-leading-sm);
+}
+
+.sidebar-waiting-group-title {
+  margin: 0;
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-xs);
+  font-weight: var(--ha-weight-medium);
+  line-height: var(--ha-leading-sm);
+}
+
+.empty-search {
+  margin: 0;
+  padding: var(--ha-space-3);
+  font-size: var(--ha-text-sm);
+  color: var(--ha-text-secondary);
+}
+
+.agent-context-menu {
+  min-width: 180px;
+  padding: 4px;
+  border: 1px solid var(--ha-border-default);
+  border-radius: var(--ha-radius-md);
+  background: var(--ha-bg-surface);
+  color: var(--ha-text-primary);
+  box-shadow: var(--ha-shadow-overlay);
+  font-size: var(--ha-text-sm);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-pinned-tile {
+    transition: none;
+  }
+}

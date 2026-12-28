@@ -1,0 +1,1348 @@
+/* Our layout around openbot's parts (k-webui-1 through k-webui-5, k-webui-shell-1): the rail, the section's list
+ * and the main pane side by side, with a line between them; below 720 px one pane at a time, over the rail as a
+ * bar at the bottom. Colours and type come from `ui/tokens.css`. */
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  overflow: hidden;
+  font-size: var(--ha-text-lg);
+  background: var(--ha-bg-sidebar);
+  color: var(--ha-text-primary);
+  font-family: var(--ha-font-sans);
+}
+
+:root {
+  color-scheme: light;
+}
+
+:root[data-color-scheme="dark"] {
+  color-scheme: dark;
+}
+
+/* The rail, the list and the main pane. Settings draws its own list; a library page has none. */
+.webui-window {
+  position: relative;
+  display: grid;
+  width: 100%;
+  height: 100dvh;
+  grid-template-columns: var(--ha-rail-width) var(--ha-list-width) minmax(0, 1fr);
+  overflow: hidden;
+  background: var(--ha-bg-canvas);
+  color: var(--ha-text-primary);
+}
+
+.webui-window[data-sidebar-hidden="true"],
+.webui-window[data-pane="settings"],
+.webui-window[data-pane="library"] {
+  grid-template-columns: var(--ha-rail-width) minmax(0, 1fr);
+}
+
+/* It scrolls when the window is lower than its items, so Search and Settings stay reachable (k-webui-7). */
+.webui-rail {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--ha-space-1);
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: var(--ha-space-3) 0;
+  background: var(--ha-bg-frame);
+  scrollbar-width: none;
+  user-select: none;
+}
+
+.webui-rail-group,
+.webui-rail-foot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--ha-space-1);
+}
+
+.webui-rail-item {
+  display: flex;
+  width: 56px;
+  height: 52px;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ha-space-1);
+  border: 0;
+  border-radius: var(--ha-radius-md);
+  background: transparent;
+  padding: 0;
+  color: var(--ha-text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.webui-rail-item:hover {
+  background: var(--ha-fill-active);
+}
+
+/* The accent's darker step: 11 px words need it on the rail's tone. */
+.webui-rail-item[aria-current="page"] {
+  color: var(--ha-accent-solid-hover);
+}
+
+.webui-rail-label {
+  font-size: var(--ha-text-nav);
+  font-weight: var(--ha-weight-medium);
+  line-height: var(--ha-leading-nav);
+  white-space: nowrap;
+}
+
+.webui-rail-item[aria-current="page"] .webui-rail-label {
+  font-weight: var(--ha-weight-semibold);
+}
+
+/* Inside the edge: a row reaches both sides of its list, which would cut a ring outside it. */
+.webui-rail-item:focus-visible,
+.webui-edge-handle:focus-visible,
+.webui-header-action:focus-visible,
+.webui-space-row:focus-visible,
+.webui-bot-main:focus-visible,
+.webui-bot-chevron:focus-visible,
+.webui-bot-edit:focus-visible,
+.webui-bot-join:focus-visible,
+.webui-bot-space-row:focus-visible {
+  outline: 2px solid var(--ha-focus);
+  outline-offset: -2px;
+}
+
+/* The section's list. */
+.webui-sidebar {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  border-right: 1px solid var(--ha-border-default);
+  background: var(--ha-bg-sidebar);
+  color: var(--ha-text-primary);
+}
+
+.webui-window[data-sidebar-hidden="true"] > .webui-sidebar {
+  display: none;
+}
+
+/* The Chats body stays mounted while Bots shows (k-webui-5b): laid out as its children, gone when hidden. */
+.webui-section-body {
+  display: contents;
+}
+
+.webui-section-body[hidden] {
+  display: none;
+}
+
+.webui-header-action {
+  display: grid;
+  width: var(--ha-control-md);
+  height: var(--ha-control-md);
+  flex: none;
+  place-items: center;
+  border: 0;
+  border-radius: var(--ha-radius-sm);
+  background: transparent;
+  padding: 0;
+  color: var(--ha-text-secondary);
+  cursor: pointer;
+}
+
+.webui-header-action:hover {
+  background: var(--ha-fill-hover);
+  color: var(--ha-text-primary);
+}
+
+.webui-search-block {
+  flex: none;
+  padding: var(--ha-space-3) var(--ha-space-3) var(--ha-space-2);
+}
+
+.webui-search-row {
+  display: flex;
+  align-items: center;
+  gap: var(--ha-space-2);
+}
+
+.webui-search-box {
+  display: flex;
+  height: var(--ha-control-md);
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: var(--ha-space-2);
+  border-radius: var(--ha-radius-sm);
+  background: var(--ha-fill-hover);
+  padding: 0 var(--ha-space-2);
+}
+
+.webui-search-box:focus-within {
+  outline: 2px solid var(--ha-focus);
+}
+
+.webui-search-icon {
+  color: var(--ha-text-secondary);
+}
+
+.webui-search-input {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--ha-text-primary);
+  font-family: var(--ha-font-sans);
+  font-size: var(--ha-text-sm);
+  line-height: var(--ha-leading-sm);
+}
+
+.webui-search-input::placeholder {
+  color: var(--ha-text-secondary);
+}
+
+.webui-search-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+}
+
+.webui-search-helper {
+  margin: var(--ha-space-2) 0 0;
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-xs);
+  line-height: var(--ha-leading-sm);
+}
+
+.webui-sidebar-scroll {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.webui-sidebar-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* A row reaches both edges of the list: a 40 px face, then a space's two lines or a bot's name. */
+.webui-space-list,
+.webui-bot-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.webui-space-row,
+.webui-bot-row {
+  display: flex;
+  width: 100%;
+  height: 64px;
+  flex: none;
+  align-items: center;
+  gap: var(--ha-space-3);
+  border: 0;
+  background: transparent;
+  padding: 0 var(--ha-space-3);
+  color: var(--ha-text-primary);
+  font: inherit;
+  text-align: start;
+}
+
+.webui-bot-row {
+  height: 56px;
+  gap: var(--ha-space-1);
+}
+
+.webui-space-row {
+  cursor: pointer;
+}
+
+.webui-space-row:hover,
+.webui-space-row[data-expanded],
+.webui-bot-row:hover {
+  background: var(--ha-fill-hover);
+}
+
+.webui-space-row.is-active,
+.webui-bot-row.is-active {
+  background: var(--ha-fill-selected);
+  color: var(--ha-text-selected);
+}
+
+.agent-context-menu {
+  --ui-popover-frost: 100%;
+  --ui-menu-shadow: var(--ha-scrim);
+}
+
+.webui-row-avatar {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  place-items: center;
+}
+
+.webui-row-avatar .agent-avatar {
+  --agent-avatar-optical-offset: 0px;
+}
+
+.webui-row-text {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 1px;
+}
+
+.webui-row-line {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--ha-space-2);
+}
+
+.webui-row-name,
+.webui-row-last {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.webui-row-name {
+  font-size: var(--ha-text-base);
+  font-weight: var(--ha-weight-medium);
+  line-height: var(--ha-leading-base);
+}
+
+.webui-row-last {
+  min-height: var(--ha-leading-sm);
+  color: var(--ha-text-tertiary);
+  font-size: var(--ha-text-sm);
+  line-height: var(--ha-leading-sm);
+}
+
+.webui-row-needs {
+  color: var(--ha-warning);
+  font-weight: var(--ha-weight-medium);
+}
+
+.webui-row-age {
+  flex: none;
+  color: var(--ha-text-tertiary);
+  font-size: var(--ha-text-xs);
+  line-height: var(--ha-leading-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.webui-row-unread {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--ha-accent);
+}
+
+/* On the selected fill the quiet tones are too weak in the dark scheme. */
+.is-active .webui-row-last,
+.is-active .webui-row-age {
+  color: color-mix(in oklch, var(--ha-text-selected) 80%, transparent);
+}
+
+.is-active .webui-row-needs {
+  color: color-mix(in oklch, var(--ha-warning) 75%, var(--ha-text-selected));
+}
+
+/* Bots expandable rows & nested space links (UI-MAP section 3). */
+.webui-bot-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.webui-bot-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-self: stretch;
+  align-items: center;
+  gap: var(--ha-space-3);
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+/* A bot row's edit button (B15): shown on the row's hover or focus, always where nothing hovers. */
+.webui-bot-edit {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  place-items: center;
+  border: 0;
+  border-radius: var(--ha-radius-md);
+  background: transparent;
+  padding: 0;
+  color: var(--ha-text-secondary);
+  opacity: 0;
+  cursor: pointer;
+}
+
+.webui-bot-edit:hover {
+  color: var(--ha-text-primary);
+}
+
+.webui-bot-row:hover .webui-bot-edit,
+.webui-bot-row:focus-within .webui-bot-edit {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .webui-bot-edit {
+    opacity: 1;
+  }
+}
+
+.webui-bot-chevron {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  place-items: center;
+  border: 0;
+  border-radius: var(--ha-radius-sm);
+  background: transparent;
+  padding: 0;
+  color: var(--ha-text-secondary);
+  cursor: pointer;
+}
+
+.webui-bot-chevron:hover {
+  color: var(--ha-text-primary);
+}
+
+.webui-bot-children {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  /* The line stands under the middle of the face; a space's name starts under the bot's. */
+  margin: 0 var(--ha-space-2) var(--ha-space-2) 32px;
+  border-left: 1px solid var(--ha-border-default);
+  padding-left: 23px;
+}
+
+.webui-bot-space-row {
+  display: flex;
+  width: 100%;
+  height: 28px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border: 0;
+  border-radius: var(--ha-radius-md);
+  background: transparent;
+  padding: 4px 8px;
+  color: var(--ha-text-primary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.webui-bot-space-row:hover {
+  background: var(--ha-fill-hover);
+}
+
+.webui-bot-space-row.is-active {
+  background: var(--ha-fill-selected);
+  color: var(--ha-text-selected);
+}
+
+.webui-bot-space-name {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ha-text-sm);
+  line-height: var(--ha-leading-sm);
+}
+
+/* The entry of a bot in no space (S19). */
+.webui-bot-join {
+  min-height: 28px;
+  border: 0;
+  border-radius: var(--ha-radius-md);
+  background: transparent;
+  padding: 4px 8px;
+  color: var(--ha-text-secondary);
+  font: inherit;
+  font-size: var(--ha-text-sm);
+  line-height: var(--ha-leading-sm);
+  text-align: start;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.webui-bot-join:hover {
+  color: var(--ha-text-primary);
+}
+
+/* The spaces to join in the dialog, and the saved form's entries (B16). */
+.webui-join-list,
+.webui-bot-saved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ha-space-2);
+}
+
+.webui-join-list > .ui-label {
+  width: 100%;
+  margin: 0;
+}
+
+/* Dashed empty / no-hit panel. */
+.webui-dashed-panel {
+  display: flex;
+  min-height: 360px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: var(--ha-space-2) var(--ha-space-3);
+  border: 1px dashed var(--ha-border-default);
+  border-radius: var(--ha-radius-lg);
+  padding: 28px 18px;
+  text-align: center;
+}
+
+.webui-dashed-title {
+  margin: 0;
+  color: var(--ha-text-primary);
+  font-size: var(--ha-text-sm);
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.webui-dashed-body {
+  margin: 0;
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-sm);
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+
+/* 16 px collapse / show handle over the list's right edge, or the main pane's left one when it is hidden. */
+.webui-edge-handle {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--ha-rail-width) + var(--ha-list-width) - 8px);
+  display: grid;
+  width: 16px;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+}
+
+.webui-window[data-sidebar-hidden="true"] > .webui-edge-handle {
+  left: var(--ha-rail-width);
+}
+
+.webui-edge-pill {
+  width: 4px;
+  height: 36px;
+  border-radius: var(--ha-radius-pill);
+  background: color-mix(in oklch, var(--ha-text-primary) 22%, transparent);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.webui-edge-handle:hover .webui-edge-pill,
+.webui-edge-handle:focus-visible .webui-edge-pill,
+.webui-window[data-sidebar-hidden="true"] > .webui-edge-handle .webui-edge-pill {
+  opacity: 0.7;
+}
+
+.webui-main {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--ha-bg-canvas);
+}
+
+.webui-main > .webui-settings {
+  background: none;
+  color: var(--ha-text-primary);
+}
+
+.webui-room,
+.webui-placeholder,
+.webui-main > .webui-settings {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.webui-room-column > :is(.conversation-header, .composer-wrap, .webui-activity, .webui-notify) {
+  flex: none;
+}
+
+.webui-placeholder {
+  align-items: center;
+  justify-content: center;
+  color: var(--ha-text-secondary);
+}
+
+.webui-room-title {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--ha-space-2);
+}
+
+.webui-room-title .agent-avatar {
+  flex: none;
+}
+
+.webui-window .page-header-back {
+  display: none;
+}
+
+/* The activity line sits in the composer's centred column, so it never drifts to the room's left edge (k-webui-uxfix-1). */
+.webui-room-column > .webui-activity {
+  display: flex;
+  width: min(var(--ha-chat-column), calc(100% - 2 * var(--conv-gutter)));
+  box-sizing: border-box;
+  min-height: 36px;
+  align-items: center;
+  margin: 0 auto 4px;
+}
+
+/* Loading, older and empty notes: centred in the timeline column, muted, with no layout jump. */
+.webui-room-note {
+  display: block;
+  box-sizing: border-box;
+  max-width: var(--ha-chat-column);
+  min-height: 28px;
+  margin-inline: auto;
+  padding: 4px 12px;
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-xs);
+  text-align: center;
+}
+
+.webui-event-first {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.webui-inline-error {
+  padding: var(--ha-space-2);
+}
+
+.webui-inline-notice {
+  margin: var(--ha-space-1) 0 0;
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-sm);
+}
+
+.webui-list-note {
+  margin: var(--ha-space-2) var(--ha-space-3);
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-sm);
+}
+
+/* What waits and has no room to show it: its words, then the decision buttons. */
+.webui-waiting-item {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--ha-space-1);
+  padding: var(--ha-space-2) var(--ha-space-3);
+  border: 1px solid var(--ha-border-default);
+  border-radius: var(--ha-radius-md);
+  background: var(--ha-bg-surface);
+  color: var(--ha-text-primary);
+  font: inherit;
+  text-align: start;
+}
+
+.webui-waiting-open {
+  cursor: pointer;
+}
+
+.webui-waiting-open:hover {
+  background: var(--ha-fill-hover);
+}
+
+.webui-waiting-room {
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-sm);
+}
+
+.webui-waiting-text {
+  overflow-wrap: anywhere;
+  font-size: var(--ha-text-sm);
+  line-height: var(--ha-leading-sm);
+}
+
+.webui-waiting-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--ha-space-2);
+}
+
+/* A phone shows one pane, and the rail is a bar under it. A room and the bot form have the whole window. */
+@media (max-width: 719px) {
+  .webui-window {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .webui-window > :is(.webui-sidebar, .webui-main) {
+    width: 100%;
+    flex: 1;
+    border-right: 0;
+  }
+
+  .webui-window > .webui-rail {
+    order: 1;
+    flex: none;
+    flex-direction: row;
+    justify-content: stretch;
+    gap: 0;
+    overflow: visible;
+    border-top: 1px solid var(--ha-border-default);
+    padding: 0;
+  }
+
+  .webui-rail-group,
+  .webui-rail-foot {
+    display: contents;
+  }
+
+  .webui-rail-item {
+    width: auto;
+    min-width: 0;
+    height: 56px;
+    flex: 1 1 0;
+    border-radius: 0;
+  }
+
+  .webui-edge-handle,
+  .webui-window[data-pane="list"] > .webui-main,
+  .webui-window[data-pane="room"] > :is(.webui-sidebar, .webui-rail) {
+    display: none;
+  }
+
+  .webui-window[data-pane="list"] > .webui-sidebar {
+    display: flex;
+  }
+
+  .webui-search-box,
+  .webui-header-action {
+    height: var(--ha-control-xl);
+  }
+
+  .webui-header-action {
+    width: var(--ha-control-xl);
+  }
+
+  .webui-window .page-header-back {
+    display: inline-flex;
+  }
+}
+
+/* Stand-in for openbot's `styles/scroll-edges.css`, which k-webui-1 did not copy. */
+.webui-window .scroll-edges {
+  position: relative;
+  min-width: 0;
+}
+
+.webui-window .scroll-edges[data-axis="x"] > .scroll-edges-view {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.webui-window .scroll-edges-edge {
+  display: none;
+}
+
+/* With no attach button the send group keeps its place at the end. */
+.webui-room .composer-primary-actions {
+  margin-inline-start: auto;
+}
+
+/* A picture of an owner's line (k-webui-4): a label, since its bytes are not kept as a file. */
+.webui-picture-label {
+  display: flex;
+  align-items: center;
+  gap: var(--ha-space-1-5);
+  margin: var(--ha-space-2) 0 0;
+  font-size: var(--ha-text-sm);
+}
+
+/* A file a line names that is gone (k-webui-4). */
+.webui-file-gone {
+  display: flex;
+  height: 40px;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  opacity: 0.42;
+}
+
+/* The bot form (k-botform-1, row B5). */
+.webui-botform {
+  display: contents;
+}
+
+/* Row B10: the spaces a bot is in. */
+.webui-bot-spaces {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.webui-bot-spaces > legend {
+  padding: 0 0 var(--ha-space-1);
+}
+
+.webui-bot-spaces:disabled {
+  opacity: 0.5;
+}
+
+.webui-bot-space {
+  display: flex;
+  min-height: var(--ha-control-sm);
+  align-items: center;
+  gap: var(--ha-space-2);
+  font-weight: normal;
+}
+
+@media (max-width: 719px) {
+  .webui-bot-space {
+    min-height: var(--ha-control-xl);
+  }
+}
+
+/* Stale message, Reload, and typed text read-only under them. */
+.webui-bot-stale {
+  display: grid;
+  justify-items: start;
+  gap: var(--ha-space-2);
+}
+
+.webui-bot-stale > .ui-field {
+  width: 100%;
+}
+
+/* The room after OpenBot Cloud's conversation (k-webui-6, UI-MAP section 2; shots `18`, `19`, `20`, `23`, `25`).
+ * Sizes are UI-MAP's CSS pixels at 1440 x 900. */
+.webui-room {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+}
+
+.webui-room-column {
+  height: 100%;
+  min-height: 0;
+  flex: 1;
+}
+
+.webui-room-header {
+  height: 49px;
+  border-bottom: 1px solid var(--ha-border-default);
+  padding-inline: 12px;
+}
+
+.webui-room-header .conversation-header-actions {
+  display: flex;
+  align-items: center;
+}
+
+.webui-room-title .agent-avatar {
+  width: 20px;
+  height: 20px;
+}
+
+.webui-room-title .conversation-agent-name {
+  font-size: var(--ha-text-lg);
+  font-weight: 600;
+}
+
+.webui-room .webui-room-gear {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--ha-radius-md);
+  color: var(--ha-text-primary);
+}
+
+.webui-room .webui-room-gear[data-current="true"] {
+  background: var(--ha-bg-sunken);
+}
+
+.webui-timeline {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+/* The intro: a 100 px avatar on a dot halo drawn here, the space's name and who is in it. */
+.webui-intro {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  padding-block: 32px 24px;
+}
+
+.webui-intro-orb {
+  position: relative;
+  display: grid;
+  width: 100px;
+  height: 100px;
+  flex: none;
+  place-items: center;
+}
+
+.webui-intro-orb::before {
+  position: absolute;
+  inset: -40px;
+  border-radius: 50%;
+  background-image: radial-gradient(circle, var(--ha-border-default) 1.2px, transparent 1.6px);
+  background-size: 8px 8px;
+  content: "";
+  mask-image: radial-gradient(circle, black 35%, transparent 70%);
+}
+
+.webui-intro-orb .agent-avatar {
+  position: relative;
+  width: 100px;
+  height: 100px;
+}
+
+.webui-intro-text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.webui-intro-name,
+.webui-details-name {
+  margin: 0;
+  color: var(--ha-text-primary);
+  font-size: var(--ha-text-title);
+  font-weight: 600;
+  letter-spacing: -0.5625px;
+  line-height: var(--ha-leading-title);
+}
+
+.webui-intro-line {
+  margin: 0;
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-lg);
+  line-height: var(--ha-leading-lg);
+}
+
+/* Scroll to end: 28 x 28 round, centred 12 px above the banner or the composer. */
+.webui-room .webui-scroll-end {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  transform: translateX(-50%);
+}
+
+/* The notification offer, over the composer. */
+.webui-notify {
+  display: flex;
+  width: min(var(--ha-chat-column), calc(100% - 2 * var(--conv-gutter)));
+  box-sizing: border-box;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 auto 12px;
+  padding: 8px 8px 8px 12px;
+  border-radius: var(--ha-radius-md);
+  background: var(--ha-bg-sunken);
+}
+
+.webui-notify-text {
+  min-width: 0;
+  flex: 1 1 200px;
+  margin: 0;
+  color: var(--ha-text-primary);
+  font-size: var(--ha-text-sm);
+}
+
+/* Who the draft goes to (evo-a1): one muted line over the composer's left edge. */
+.webui-recipients {
+  margin-block: 0 4px;
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-xs);
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+.webui-recipient-invalid {
+  color: var(--ha-danger);
+  text-decoration: line-through;
+}
+
+.webui-notify .ui-button {
+  height: 28px;
+  flex: none;
+  padding: 0 10px;
+  color: var(--ha-text-primary);
+  font-size: var(--ha-text-sm);
+  font-weight: 500;
+}
+
+/* The details drawer: 400 px at the room's right, full height, a 1 px left border. */
+.webui-details {
+  position: relative;
+  display: flex;
+  width: 400px;
+  height: 100%;
+  box-sizing: border-box;
+  flex: none;
+  flex-direction: column;
+  padding: 56px 32px 24px;
+  overflow-y: auto;
+  border-left: 1px solid var(--ha-border-default);
+  /* The cloud's drawer is a panel of the sidebar's surface beside the canvas (shot `20`: 231/235/242 against 247/249/251). */
+  background: var(--ha-bg-sidebar);
+}
+
+/* A room too narrow for the drawer beside its column (the sidebar takes room too): the drawer lies over the room's
+ * right side, above the column, its left border kept (k-webui-6b; `Room.tsx` sets `data-narrow` under 760 px). The
+ * `:where` keeps this rule's weight equal to the phone rule's below, which comes later and so still wins on a phone. */
+.webui-room:where([data-narrow="true"]) > .webui-details {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  width: min(400px, 100%);
+}
+
+.webui-details-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 32px;
+  height: 32px;
+}
+
+.webui-details-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 32px;
+  text-align: center;
+}
+
+.webui-details-orb .agent-avatar {
+  width: 80px;
+  height: 80px;
+}
+
+.webui-details-label {
+  margin: 0 0 8px;
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-xs);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.webui-details-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.webui-details-row {
+  display: flex;
+  min-height: 40px;
+  align-items: center;
+  gap: 10px;
+}
+
+.webui-details-avatar .agent-avatar {
+  display: block;
+  width: 24px;
+  height: 24px;
+}
+
+.webui-details-who {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.webui-details-who-name {
+  overflow: hidden;
+  color: var(--ha-text-primary);
+  font-size: var(--ha-text-sm);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.webui-details-who-line {
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-xs);
+}
+
+.webui-details-rule {
+  width: 100%;
+  margin: 8px 0 24px;
+  border: 0;
+  border-top: 1px solid var(--ha-border-default);
+}
+
+.webui-details .ui-button {
+  font-size: var(--ha-text-sm);
+}
+
+.webui-details-row .ui-button {
+  height: 28px;
+  padding: 0 10px;
+  font-size: var(--ha-text-sm);
+  font-weight: 500;
+}
+
+@media (max-width: 719px) {
+  .webui-room {
+    position: relative;
+  }
+
+  .webui-room > .webui-details {
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    width: 100%;
+    border-left: 0;
+  }
+}
+
+/* A provider's page (k-provform-1, rows P10, P13, P15): openbot's dialog form and footer sit in the Settings page,
+ * so their dialog padding goes and the fields, Save and the danger zone share the page's left edge. */
+.webui-settings .custom-provider-form,
+.webui-settings .custom-provider-actions {
+  padding-inline: 0;
+}
+
+/* The single-choice question card (evo-a2): openbot's `ui-block-option` rows, with a radio dot where the letter key
+ * is hidden. Below 480 px or on a coarse pointer the letters go (nothing to press), the button spans the card and
+ * a row is 44 px tall. */
+.question-card-wrap {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--ha-space-1);
+}
+
+.question-card .ui-block-option {
+  grid-template-columns: 22px minmax(0, 1fr);
+}
+
+.question-card .question-dot {
+  display: none;
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--ha-text-secondary);
+  border-radius: 50%;
+}
+
+.question-card .ui-block-option[data-checked] .question-dot {
+  border: 5px solid var(--ha-accent-solid);
+}
+
+.question-card .ui-block-option-key,
+.question-card .question-dot {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.question-card .ui-block-option-label {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.question-hint {
+  margin: var(--ha-space-1) 0 0;
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-sm);
+}
+
+.question-after {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--ha-space-2);
+}
+
+@media (max-width: 479px), (pointer: coarse) {
+  .question-card .ui-block-option-key {
+    display: none;
+  }
+
+  .question-card .question-dot {
+    display: block;
+  }
+
+  .question-card .ui-block-option {
+    min-height: 44px;
+  }
+
+  .question-card .ui-block-actions {
+    flex: 1 1 100%;
+  }
+
+  .question-card .ui-block-actions > .ui-button {
+    flex: 1 1 auto;
+  }
+}
+
+/* A task's tool stream (k-execstream-1): a closed disclosure under a waiting item; rows carry their status. */
+.webui-task-stream {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--ha-space-1);
+}
+
+.webui-task-stream-toggle {
+  align-self: flex-start;
+  margin-inline-start: calc(-1 * var(--ha-space-3));
+  color: var(--ha-text-secondary);
+}
+
+.webui-task-stream-body {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--ha-space-1);
+}
+
+.webui-task-stream-note {
+  margin: 0;
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-xs);
+}
+
+.webui-task-stream-note[data-status="waiting"] {
+  color: var(--ha-warning);
+}
+
+.webui-task-stream-list {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--ha-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.webui-task-stream-row {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--ha-space-1) var(--ha-space-2);
+  font-size: var(--ha-text-xs);
+}
+
+.webui-task-stream-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  align-self: center;
+  color: var(--ha-text-secondary);
+}
+
+.webui-task-stream-row[data-status="waiting"] .webui-task-stream-icon {
+  color: var(--ha-warning);
+}
+
+.webui-task-stream-row[data-status="error"] .webui-task-stream-icon {
+  color: var(--ha-danger);
+}
+
+.webui-task-stream-status {
+  padding: 0 var(--ha-space-1);
+  border-radius: var(--ha-radius-pill);
+  background: var(--ha-fill-hover);
+  color: var(--ha-text-secondary);
+  font-weight: var(--ha-weight-medium);
+}
+
+.webui-task-stream-row[data-status="running"] .webui-task-stream-status {
+  color: var(--ha-accent-solid);
+}
+
+.webui-task-stream-row[data-status="waiting"] .webui-task-stream-status {
+  color: var(--ha-warning);
+}
+
+.webui-task-stream-row[data-status="done"] .webui-task-stream-status {
+  color: var(--ha-success);
+}
+
+.webui-task-stream-row[data-status="error"] .webui-task-stream-status {
+  background: var(--ha-danger-soft);
+  color: var(--ha-danger);
+}
+
+.webui-task-stream-name {
+  font-family: var(--ha-font-mono);
+}
+
+.webui-task-stream-time {
+  color: var(--ha-text-secondary);
+}
+
+.webui-task-stream-summary {
+  width: 100%;
+  overflow-wrap: anywhere;
+  color: var(--ha-text-secondary);
+}

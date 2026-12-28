@@ -1,0 +1,4 @@
+[test]
+# The chat app has its own vitest suite (apps/webui); bun runs the gateway's.
+root = "apps/gateway"
+preload = ["./apps/gateway/test/preload-home.ts"]

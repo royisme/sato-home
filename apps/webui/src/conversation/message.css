@@ -1,0 +1,428 @@
+/* A message (k-webui-own-3): its row, author column, bubble and actions, its Markdown and code, and an event row.
+   Colours are conversation.css's `--conv-*`. */
+
+/* A message */
+.message-entry {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+.message-entry-user {
+  align-items: flex-end;
+}
+.message-entry-agent {
+  align-items: flex-start;
+}
+.message-entry-agent:is(.message-entry-with-author, :has(> .message-author-gutter)) {
+  display: grid;
+  grid-template-columns: var(--message-author-column) minmax(0, 1fr);
+  column-gap: var(--message-author-gap);
+}
+.message-author-avatar,
+.message-author-gutter {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+}
+.message-author {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 6px;
+  margin-bottom: 4px;
+  line-height: 16px;
+}
+.message-author-name {
+  overflow: hidden;
+  color: var(--conv-muted);
+  font-size: var(--ha-text-xs);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.message-time {
+  flex: none;
+  color: var(--conv-muted);
+  font-size: var(--ha-text-xs);
+  font-variant-numeric: tabular-nums;
+}
+.message-shell {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: flex-end;
+  gap: 4px;
+}
+.message-entry-with-author > :is(.message-author, .message-shell),
+.message-author-gutter ~ .message-shell {
+  grid-column: 2;
+}
+.message-entry-user .message-shell {
+  justify-content: flex-end;
+}
+/* 78% of the room's column. A table takes what it needs. */
+.ui-bubble {
+  min-width: 0;
+  max-width: 634px;
+}
+.message-entry-user .ui-bubble {
+  max-width: min(634px, 88%);
+}
+.ui-bubble:has(.message-markdown-table-scroll) {
+  max-width: none;
+}
+.ui-bubble-content {
+  position: relative;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 8px 12px;
+  border-radius: var(--ha-radius-md);
+  background: var(--ha-bubble-other);
+  color: var(--ha-bubble-other-text);
+  overflow-wrap: anywhere;
+}
+.message-entry-user .ui-bubble-content {
+  background: var(--ha-bubble-me);
+  color: var(--ha-bubble-me-text);
+}
+/* The bubble's corner toward the one who speaks. */
+:is(.message-entry-user, .message-entry-with-author) .ui-bubble-content::before {
+  position: absolute;
+  top: 14px;
+  left: -4px;
+  width: 8px;
+  height: 8px;
+  background: inherit;
+  content: "";
+  rotate: 45deg;
+}
+.message-entry-user .ui-bubble-content::before {
+  right: -4px;
+  left: auto;
+}
+.message-copy {
+  position: relative;
+  font-size: var(--ha-text-lg);
+  line-height: var(--ha-leading-message);
+}
+/* Copy stands beside the bubble, so it takes no line of its own. */
+.message-action-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.message-action-row .ui-icon-button {
+  width: 28px;
+  height: 28px;
+  color: var(--conv-muted);
+}
+.message-entry:is(:hover, :focus-within) .message-action-row {
+  opacity: 1;
+}
+.virtual-chat-row:last-child .message-action-row {
+  opacity: 1;
+}
+.message-caret {
+  display: inline-block;
+  width: 0.45em;
+  height: 1em;
+  background: currentColor;
+  vertical-align: -0.15em;
+  animation: conv-blink 1s steps(2, jump-none) infinite;
+}
+/* Markdown ends in a block, so the caret would start a line of its own. */
+.message-markdown > p:nth-last-child(2):has(+ .message-caret) {
+  display: inline;
+}
+
+/* Markdown */
+.message-markdown > :first-child {
+  margin-top: 0;
+}
+.message-markdown > :nth-last-child(1) {
+  margin-bottom: 0;
+}
+/* `:where` keeps this below the first-child and last-child rules above. */
+.message-markdown :where(p, ul, ol, blockquote, .message-code-block, .message-markdown-table-scroll) {
+  margin: 0 0 0.7em;
+}
+.message-markdown :is(h1, h2, h3, h4, h5, h6) {
+  margin: 1.1em 0 0.45em;
+  font-size: 1em;
+  font-weight: 650;
+  line-height: 1.35;
+}
+.message-markdown h1 {
+  font-size: 1.35em;
+}
+.message-markdown h2 {
+  font-size: 1.2em;
+}
+.message-markdown h3 {
+  font-size: 1.08em;
+}
+.message-markdown :is(ul, ol) {
+  padding-inline-start: 1.5em;
+  list-style-position: outside;
+}
+.message-markdown ul {
+  list-style-type: disc;
+}
+.message-markdown ol {
+  list-style-type: decimal;
+}
+.message-markdown li {
+  margin: 0.2em 0;
+}
+.message-markdown li > :is(ul, ol) {
+  margin: 0.2em 0 0;
+}
+.message-markdown li > p:last-child {
+  margin-bottom: 0;
+}
+.message-markdown .message-markdown-task {
+  list-style: none;
+}
+.message-markdown-task > input[type="checkbox"] {
+  margin: 0 0.5em 0 -1.4em;
+  accent-color: var(--conv-accent);
+  vertical-align: -0.1em;
+}
+.message-markdown blockquote {
+  padding-inline-start: 0.9em;
+  border-inline-start: 3px solid color-mix(in srgb, currentColor 25%, transparent);
+}
+.message-markdown blockquote > :last-child {
+  margin-bottom: 0;
+}
+.message-markdown hr {
+  height: 1px;
+  margin: 1em 0;
+  border: 0;
+  background: var(--conv-border);
+}
+.message-markdown a {
+  color: var(--conv-accent);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+.message-entry-user .message-markdown a {
+  color: inherit;
+}
+.message-markdown-raw {
+  white-space: pre-wrap;
+}
+.message-markdown-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.message-markdown table {
+  border-collapse: collapse;
+  font-size: 0.93em;
+}
+.message-markdown :is(th, td) {
+  padding: 5px 10px;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  text-align: start;
+  vertical-align: top;
+}
+.message-markdown th {
+  font-weight: 600;
+}
+.message-markdown [data-align="center"] {
+  text-align: center;
+}
+.message-markdown [data-align="right"] {
+  text-align: right;
+}
+.message-inline-code {
+  padding: 0.12em 0.35em;
+  border-radius: var(--ha-radius-xs);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  font-family: var(--conv-mono);
+  font-size: 0.88em;
+}
+.message-code-block {
+  overflow: hidden;
+  border-radius: var(--ha-radius-sm);
+  background: var(--conv-canvas);
+  color: var(--conv-text);
+}
+.message-code-head {
+  display: flex;
+  min-height: 30px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px 0 12px;
+  color: var(--conv-muted);
+  font-size: var(--ha-text-xs);
+}
+.message-code-lang {
+  font-family: var(--conv-mono);
+}
+.message-code-block pre {
+  margin: 0;
+  padding: 4px 12px 10px;
+  overflow-x: auto;
+}
+.message-code-block code {
+  font-family: var(--conv-mono);
+  font-size: var(--ha-text-sm);
+  line-height: 1.55;
+  overflow-wrap: normal;
+  tab-size: 2;
+  white-space: pre;
+}
+.ha-mention-chip {
+  display: inline;
+  padding: 0.08em 0.35em;
+  border: 0;
+  border-radius: var(--ha-radius-sm);
+  background: color-mix(in srgb, var(--conv-accent) 14%, transparent);
+  color: var(--conv-accent);
+  font: inherit;
+  font-weight: 550;
+  cursor: pointer;
+}
+.message-entry-user .ha-mention-chip {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  color: inherit;
+}
+.ha-mention-chip:hover {
+  background: color-mix(in srgb, var(--conv-accent) 22%, transparent);
+}
+
+/* Code colours: mixed toward the text colour, so one set reads on a light and on a dark ground. */
+.shj-syn-cmnt {
+  color: var(--conv-muted);
+  font-style: italic;
+}
+.shj-syn-kwd,
+.shj-syn-oper {
+  color: color-mix(in srgb, var(--ha-syntax-1) 70%, var(--conv-text));
+}
+.shj-syn-str,
+.shj-syn-insert {
+  color: color-mix(in srgb, var(--ha-syntax-2) 70%, var(--conv-text));
+}
+.shj-syn-num,
+.shj-syn-bool,
+.shj-syn-esc {
+  color: color-mix(in srgb, var(--ha-syntax-3) 70%, var(--conv-text));
+}
+.shj-syn-func,
+.shj-syn-section {
+  color: color-mix(in srgb, var(--ha-syntax-4) 70%, var(--conv-text));
+}
+.shj-syn-class,
+.shj-syn-type,
+.shj-syn-var {
+  color: color-mix(in srgb, var(--ha-syntax-5) 70%, var(--conv-text));
+}
+.shj-syn-err,
+.shj-syn-deleted {
+  color: var(--conv-danger);
+}
+
+/* An event row: one centred, muted line whose rest can open */
+.chat-action-marker {
+  box-sizing: border-box;
+  max-width: 100%;
+  margin: 0;
+  padding: 4px 0;
+  color: var(--conv-muted);
+  font-size: var(--ha-text-sm);
+  line-height: 20px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.chat-action-marker-summary {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+}
+.chat-action-marker-content {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.chat-action-marker-label {
+  flex: none;
+  color: var(--conv-text);
+  font-weight: 550;
+}
+.chat-action-marker-time {
+  flex: none;
+  font-size: var(--ha-text-xs);
+  font-variant-numeric: tabular-nums;
+}
+.chat-action-message-text {
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--conv-border);
+  border-radius: var(--ha-radius-md);
+  color: var(--conv-text);
+  text-align: start;
+}
+
+:is(.ha-mention-chip, .message-markdown a):focus-visible {
+  outline: 0;
+  box-shadow: var(--conv-ring);
+}
+
+@keyframes conv-blink {
+  to {
+    opacity: 0;
+  }
+}
+
+/* No pointer to hover with, so the actions are always there. */
+@media (hover: none) {
+  .message-action-row {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .message-caret {
+    animation: none;
+  }
+  .message-action-row {
+    transition: none;
+  }
+}
+
+/* A phone: the bubble takes the row, and a tap brings Copy over its corner. */
+@media (max-width: 720px) {
+  .message-author-avatar .agent-avatar {
+    width: 32px;
+    height: 32px;
+  }
+  .message-shell {
+    position: relative;
+  }
+  .message-action-row {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    border-radius: var(--ha-radius-md);
+    background: var(--ha-bg-overlay);
+  }
+  .message-action-row .ui-icon-button {
+    width: 40px;
+    height: 40px;
+  }
+  .message-entry:not(:hover, :focus-within) .message-action-row {
+    opacity: 0;
+    pointer-events: none;
+  }
+}

@@ -1,0 +1,136 @@
+/* The room's model chip, the drawer's "Manage bots" and a notice's inline action (k-webui-uxfix-1). */
+
+/* The model chip: quiet words between the `+` and the send control; it shrinks before the buttons do at 360 px. */
+.webui-model-chip {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+  max-width: min(220px, 100%);
+  flex: 0 1 auto;
+  align-items: center;
+  color: var(--ha-text-secondary);
+}
+
+.webui-model-select {
+  max-width: 100%;
+  field-sizing: content;
+  min-width: 0;
+  height: 28px;
+  box-sizing: border-box;
+  padding: 0 26px 0 8px;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--ha-radius-md);
+  appearance: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--ha-text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.webui-model-select:hover:not(:disabled) {
+  background: var(--ha-fill-hover);
+  color: var(--ha-text-primary);
+}
+
+.webui-model-select:focus-visible {
+  outline: 2px solid var(--ha-focus);
+}
+
+.webui-model-select:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+.webui-model-caret {
+  position: absolute;
+  right: 7px;
+  pointer-events: none;
+}
+
+/* Manage bots: a native disclosure under who answers, one checkbox row per bot. */
+.webui-members {
+  margin: -8px 0 16px;
+}
+
+.webui-members-summary {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
+  border-radius: var(--ha-radius-sm);
+  color: var(--ha-text-primary);
+  cursor: pointer;
+  font-size: var(--ha-text-sm);
+  font-weight: 500;
+}
+
+.webui-members-summary:focus-visible {
+  outline: 2px solid var(--ha-focus);
+}
+
+.webui-members-list {
+  display: flex;
+  flex-direction: column;
+  margin: 4px 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.webui-members-row {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  font-size: var(--ha-text-sm);
+  overflow-wrap: anywhere;
+}
+
+.webui-members-row[data-disabled="true"] {
+  color: var(--ha-text-secondary);
+  cursor: not-allowed;
+}
+
+.webui-members-row input {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin: 0;
+  accent-color: var(--ha-focus);
+}
+
+.webui-members-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 0;
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-xs);
+}
+
+/* A notice's one action (Reload after an expired token). */
+.ha-composer-notice-action {
+  flex: none;
+  min-height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--ha-border-default);
+  border-radius: var(--ha-radius-md);
+  background: var(--ha-bg-surface);
+  color: var(--ha-text-primary);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--ha-text-sm);
+  font-weight: 500;
+}
+
+.ha-composer-notice-action:hover {
+  border-color: var(--ha-focus);
+}
+
+.ha-composer-notice-action:focus-visible {
+  outline: 2px solid var(--ha-focus);
+}

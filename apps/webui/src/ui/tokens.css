@@ -1,0 +1,179 @@
+/* homeAgent's design tokens (k-webui-own, k-webui-palette-1): the only file that holds a colour. Light is drawn from
+ * WeChat, dark from Telegram. Loaded before primitives.css; no external design system. */
+
+:root,
+:root[data-color-scheme="light"] {
+  color-scheme: light;
+
+  --ha-font-sans: "Figtree Variable", ui-sans-serif, system-ui, sans-serif;
+  --ha-font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, monospace;
+
+  /* Colour roles: a screen uses these names only. */
+  --ha-bg-frame: #ededef;
+  --ha-bg-sidebar: #f7f7f8;
+  --ha-bg-canvas: #f9f9f9;
+  --ha-bg-surface: #ffffff;
+  --ha-bg-sunken: #f1f1f3;
+  --ha-bg-overlay: #ffffff;
+  --ha-fill-hover: #ededef;
+  --ha-fill-active: #e4e4e7;
+  --ha-fill-selected: #dfdfe2;
+  --ha-text-primary: #19191a;
+  --ha-text-secondary: #5f5f66;
+  --ha-text-tertiary: #6c6c72;
+  --ha-text-selected: #19191a;
+  --ha-border-default: #e0e0e3;
+  --ha-border-strong: #c4c4c9;
+  --ha-accent: #07c160;
+  --ha-accent-solid: #078043;
+  --ha-accent-solid-hover: #066c39;
+  --ha-on-accent: #ffffff;
+  --ha-accent-soft: #e3f7e9;
+  --ha-focus: #078043;
+  --ha-bubble-me: #a1ef9a;
+  --ha-bubble-me-text: #19191a;
+  --ha-bubble-other: #ebebed;
+  --ha-bubble-other-text: #19191a;
+  --ha-danger: #c42b2b;
+  --ha-danger-solid: #c42b2b;
+  --ha-danger-soft: #fbeaea;
+  --ha-warning: #9a4a07;
+  --ha-warning-soft: #fdf1e0;
+  --ha-success: #06703a;
+  --ha-success-soft: #e3f7e9;
+  --ha-on-danger: #ffffff;
+  --ha-scrim: rgb(0 0 0 / 32%);
+  --ha-shadow-overlay: 0 8px 24px rgb(0 0 0 / 14%);
+
+  /* Categories (file kinds, charts) and code colours: the same in both schemes. */
+  --ha-cat-1: #1f9d8f;
+  --ha-cat-2: #3b7ddd;
+  --ha-cat-3: #c8772b;
+  --ha-cat-4: #8a7a55;
+  --ha-cat-5: #a05bd0;
+  --ha-cat-6: #d0506a;
+  --ha-syntax-1: #d1345b;
+  --ha-syntax-2: #1a8f4c;
+  --ha-syntax-3: #c26a12;
+  --ha-syntax-4: #2f6fde;
+  --ha-syntax-5: #8250df;
+
+  --ha-radius-xs: 4px;
+  --ha-radius-sm: 6px;
+  --ha-radius-md: 8px;
+  --ha-radius-lg: 10px;
+  --ha-radius-pill: 999px;
+  --ha-space-0-5: 2px;
+  --ha-space-1: 4px;
+  --ha-space-1-5: 6px;
+  --ha-space-2: 8px;
+  --ha-space-3: 12px;
+  --ha-space-4: 16px;
+  --ha-space-6: 24px;
+  --ha-text-nav: 11px;
+  --ha-text-xs: 12px;
+  --ha-text-sm: 13px;
+  --ha-text-base: 14px;
+  --ha-text-lg: 15px;
+  /* A field on a phone: below 16 px iOS zooms the page when it takes the focus. */
+  --ha-text-field-phone: 16px;
+  --ha-text-title: 22px;
+  --ha-leading-nav: 14px;
+  --ha-leading-sm: 18px;
+  --ha-leading-base: 20px;
+  --ha-leading-lg: 22px;
+  --ha-leading-title: 30px;
+  --ha-weight-regular: 400;
+  --ha-weight-medium: 500;
+  --ha-weight-semibold: 600;
+  --ha-control-sm: 28px;
+  --ha-control-md: 32px;
+  --ha-control-lg: 36px;
+  --ha-control-xl: 40px;
+  --ha-icon-stroke: 1.5px;
+  --ha-duration-fast: 120ms;
+  --ha-duration-normal: 160ms;
+  --ha-layer-dropdown: 40;
+  --ha-layer-popover: 60;
+  --ha-layer-dialog: 100;
+  --ha-layer-tooltip: 240;
+
+  /* The shell: the rail, then the list (Chats, Bots, the Settings sections). */
+  --ha-rail-width: 68px;
+  --ha-list-width: 300px;
+
+  /* A room's one column: the messages, the cards and the composer share its edges. */
+  --ha-chat-column: 812px;
+  --ha-leading-message: 23px;
+  --message-author-column: 36px;
+  --message-author-gap: 12px;
+}
+
+@media (max-width: 720px) {
+  :root,
+  :root[data-color-scheme] {
+    --message-author-column: 32px;
+    --message-author-gap: 8px;
+  }
+}
+
+:root[data-color-scheme="dark"] {
+  color-scheme: dark;
+
+  --ha-bg-frame: #14171c;
+  --ha-bg-sidebar: #20252d;
+  --ha-bg-canvas: #1b1f26;
+  --ha-bg-surface: #29303a;
+  --ha-bg-sunken: #222831;
+  --ha-bg-overlay: #29303a;
+  --ha-fill-hover: #313945;
+  --ha-fill-active: #3a4352;
+  --ha-fill-selected: #475c79;
+  --ha-text-primary: #f4f4f4;
+  --ha-text-secondary: #adb6c4;
+  --ha-text-tertiary: #99a3b3;
+  --ha-text-selected: #ffffff;
+  --ha-border-default: #343c48;
+  --ha-border-strong: #4d586a;
+  --ha-accent: #6dcbdd;
+  --ha-accent-solid: #6dcbdd;
+  --ha-accent-solid-hover: #86d6e5;
+  --ha-on-accent: #14171c;
+  --ha-accent-soft: #26404a;
+  --ha-focus: #6dcbdd;
+  --ha-bubble-me: #536989;
+  --ha-bubble-me-text: #ffffff;
+  --ha-bubble-other: #29303a;
+  --ha-bubble-other-text: #f4f4f4;
+  --ha-danger: #f58a8a;
+  --ha-danger-solid: #cc3d3d;
+  --ha-danger-soft: #3f2a30;
+  --ha-warning: #fbbf24;
+  --ha-warning-soft: #3b3324;
+  --ha-success: #7fd6a0;
+  --ha-success-soft: #233a33;
+  --ha-on-danger: #ffffff;
+  --ha-scrim: rgb(0 0 0 / 56%);
+  --ha-shadow-overlay: 0 8px 24px rgb(0 0 0 / 45%);
+}
+
+/* The public names of generated UI, as the roles. */
+:root {
+  --background: var(--ha-bg-canvas);
+  --foreground: var(--ha-text-primary);
+  --card: var(--ha-bg-surface);
+  --border: var(--ha-border-default);
+  --primary: var(--ha-accent-solid);
+  --secondary: var(--ha-bg-sunken);
+  --muted-foreground: var(--ha-text-secondary);
+  --accent: var(--ha-fill-hover);
+  --ring: var(--ha-focus);
+  --text-primary: var(--ha-text-primary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --ha-duration-fast: 0ms;
+    --ha-duration-normal: 0ms;
+  }
+}

@@ -1,0 +1,229 @@
+/* k-webui-workdesk-1: the Cmd/Ctrl+K command palette, Settings' read-only Capabilities cards and the bot form's
+   workbench row. Light and dark come from the design tokens; the dialog fits a 360 px screen. */
+.cmdk-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--ha-layer-dialog);
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 12vh 12px 12px;
+  background: var(--ha-scrim);
+}
+
+.cmdk-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(640px, 100%);
+  max-height: min(560px, 76vh);
+  overflow: hidden;
+  border: 1px solid var(--ha-border-default);
+  border-radius: var(--ha-radius-lg);
+  background: var(--ha-bg-overlay);
+  box-shadow: var(--ha-shadow-overlay);
+  color: var(--ha-text-primary);
+  animation: cmdk-in var(--ha-duration-fast) ease-out;
+}
+
+.cmdk-input-row {
+  display: flex;
+  align-items: center;
+  gap: var(--ha-space-2);
+  padding: 0 var(--ha-space-4);
+  border-bottom: 1px solid var(--ha-border-default);
+}
+
+.cmdk-input-row svg {
+  color: var(--ha-text-secondary);
+}
+
+.cmdk-input {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--ha-text-lg);
+}
+
+.cmdk-input::placeholder {
+  color: var(--ha-text-tertiary);
+}
+
+.cmdk-list {
+  overflow-y: auto;
+  padding: var(--ha-space-2);
+}
+
+.cmdk-group + .cmdk-group {
+  margin-top: 4px;
+}
+
+.cmdk-group-label {
+  padding: var(--ha-space-2) var(--ha-space-2) var(--ha-space-1);
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-xs);
+  font-weight: var(--ha-weight-medium);
+}
+
+.cmdk-option {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ha-space-0-5);
+  padding: var(--ha-space-2);
+  border-radius: var(--ha-radius-md);
+  cursor: pointer;
+}
+
+.cmdk-option[aria-selected="true"] {
+  background: var(--ha-fill-selected);
+  color: var(--ha-text-selected);
+}
+
+.cmdk-option-label {
+  overflow: hidden;
+  font-size: var(--ha-text-base);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cmdk-option-hint {
+  overflow: hidden;
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cmdk-option[aria-selected="true"] .cmdk-option-hint {
+  color: color-mix(in oklch, var(--ha-text-selected) 80%, transparent);
+}
+
+.cmdk-empty,
+.cmdk-status {
+  margin: 0;
+  padding: var(--ha-space-3) var(--ha-space-2);
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-sm);
+}
+
+@keyframes cmdk-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.caps-page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.caps-note,
+.caps-status {
+  margin: 0;
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-sm);
+}
+
+.caps-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.caps-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.caps-card {
+  padding: 12px 16px;
+  border-radius: var(--ha-radius-lg);
+  background: var(--ha-bg-surface);
+}
+
+.caps-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.caps-card-title {
+  margin: 0;
+  font-size: var(--ha-text-base);
+  font-weight: var(--ha-weight-medium);
+}
+
+.caps-badge {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: var(--ha-radius-pill);
+  background: color-mix(in oklch, var(--ha-text-primary) 8%, transparent);
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-xs);
+}
+
+.caps-badge[data-badge="enabled"] {
+  background: var(--ha-success-soft);
+  color: var(--ha-success);
+}
+
+.caps-badge[data-badge="needsToken"],
+.caps-badge[data-badge="needsHelper"] {
+  background: var(--ha-warning-soft);
+  color: var(--ha-warning);
+}
+
+.caps-facts {
+  margin: 8px 0 0;
+  padding: 0;
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-sm);
+  list-style: none;
+}
+
+.caps-facts li + li {
+  margin-top: 2px;
+}
+
+.webui-bot-workbench,
+.webui-bot-quickspace-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.webui-bot-quickspace {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+@media (max-width: 719px) {
+  .cmdk-input {
+    font-size: var(--ha-text-field-phone);
+  }
+
+  .cmdk-option {
+    min-height: var(--ha-control-xl);
+    justify-content: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cmdk-dialog {
+    animation: none;
+  }
+}

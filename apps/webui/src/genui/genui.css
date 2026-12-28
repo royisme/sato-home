@@ -1,0 +1,220 @@
+/* Inline GenUI cards (k-webui-genui-1): widgets and charts in the room's column, on the page's
+   surface tokens in light and dark, safe at 360 px and with reduced motion. */
+.genui-line {
+  width: 100%;
+  max-width: var(--ha-chat-column);
+  margin-inline: auto;
+  padding-block: 6px;
+}
+
+.genui-card {
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--ha-radius-lg);
+  background: var(--card);
+  color: var(--foreground);
+  overflow: hidden;
+}
+
+.genui-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.genui-head-row {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.genui-head-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.genui-title {
+  font-weight: 600;
+  font-size: var(--ha-text-base);
+  overflow-wrap: anywhere;
+}
+
+.genui-description,
+.genui-note,
+.genui-empty {
+  color: var(--muted-foreground);
+  font-size: var(--ha-text-xs);
+}
+
+.genui-note,
+.genui-empty {
+  margin: 0;
+  padding: 10px 12px;
+}
+
+.genui-tools {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.genui-toggle {
+  display: inline-flex;
+  margin: 0;
+  min-inline-size: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--ha-radius-pill);
+  padding: 2px;
+}
+
+.genui-tab {
+  border: 0;
+  border-radius: var(--ha-radius-pill);
+  background: transparent;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: var(--ha-text-xs);
+  padding: 3px 10px;
+  cursor: pointer;
+}
+
+.genui-tab[aria-pressed="true"] {
+  background: var(--ha-fill-selected);
+  color: var(--ha-text-selected);
+}
+
+.genui-tab:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.genui-stage {
+  position: relative;
+}
+
+.genui-frame {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+}
+
+.genui-shimmer {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    115deg,
+    transparent 30%,
+    color-mix(in srgb, var(--foreground) 8%, transparent) 50%,
+    transparent 70%
+  );
+  background-size: 250% 100%;
+  animation: genui-shimmer 1.4s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes genui-shimmer {
+  from {
+    background-position: 120% 0;
+  }
+  to {
+    background-position: -120% 0;
+  }
+}
+
+.genui-source {
+  margin: 0;
+  max-height: 480px;
+  overflow: auto;
+  padding: 12px;
+  font-family: var(--ha-font-mono);
+  font-size: var(--ha-text-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.genui-chart-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  padding: 8px 12px 0;
+}
+
+.genui-axis {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.genui-series {
+  stroke-width: 2.5;
+}
+
+.genui-tick {
+  fill: var(--muted-foreground);
+  font-size: var(--ha-text-xs);
+}
+
+.genui-mark {
+  transition: opacity 0.15s ease;
+}
+
+.genui-mark[data-dim="true"] {
+  opacity: 0.35;
+}
+
+.genui-legend {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--ha-text-xs);
+}
+
+.genui-legend th,
+.genui-legend td {
+  padding: 5px 12px;
+  border-top: 1px solid var(--border);
+  text-align: left;
+  font-weight: 400;
+}
+
+.genui-legend td {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.genui-legend tr[data-active="true"],
+.genui-legend tr:focus-visible {
+  background: var(--secondary);
+  outline: none;
+}
+
+.genui-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-inline-end: 8px;
+  border-radius: var(--ha-radius-xs);
+  vertical-align: -1px;
+}
+
+@media (max-width: 420px) {
+  .genui-head-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .genui-shimmer {
+    animation: none;
+  }
+
+  .genui-mark {
+    transition: none;
+  }
+}

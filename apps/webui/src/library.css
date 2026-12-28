@@ -1,0 +1,253 @@
+/* Read-only library pages: Routines, Memory and Skills (k-webui-7, k-webui-rest-1), in the look of a Settings
+ * page. Loaded from `LibraryParts.tsx`. */
+
+.webui-lib-page {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--ha-bg-canvas);
+  color: var(--ha-text-primary);
+}
+
+.webui-lib-back-bar,
+.webui-lib-column {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 768px;
+  margin: 0 auto;
+  padding: var(--ha-space-6) var(--ha-space-6) 48px;
+}
+
+.webui-lib-back-bar {
+  padding-block: var(--ha-space-4) 0;
+}
+
+.webui-lib-page[data-view="detail"] .webui-lib-column {
+  padding-top: var(--ha-space-2);
+}
+
+.webui-lib-back {
+  display: inline-flex;
+  min-height: var(--ha-control-md);
+  align-items: center;
+  gap: var(--ha-space-1);
+  margin-inline-start: calc(-1 * var(--ha-space-2));
+  border: 0;
+  border-radius: var(--ha-radius-md);
+  background: transparent;
+  padding: 0 var(--ha-space-2);
+  color: var(--ha-text-secondary);
+  font: inherit;
+  font-size: var(--ha-text-base);
+  line-height: var(--ha-leading-base);
+  cursor: pointer;
+}
+
+.webui-lib-back:hover {
+  background: var(--ha-fill-hover);
+  color: var(--ha-text-primary);
+}
+
+.webui-lib-back:active {
+  background: var(--ha-fill-active);
+}
+
+.webui-lib-back:focus-visible {
+  outline: 2px solid var(--ha-focus);
+  outline-offset: 2px;
+}
+
+.webui-lib-title {
+  margin: 0;
+  font-size: var(--ha-text-title);
+  font-weight: var(--ha-weight-semibold);
+  line-height: var(--ha-leading-title);
+  overflow-wrap: anywhere;
+}
+
+.webui-lib-desc {
+  margin: 2px 0 0;
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-base);
+  line-height: var(--ha-leading-base);
+}
+
+.webui-lib-loading {
+  margin: 22px 0 0;
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-base);
+  line-height: var(--ha-leading-base);
+}
+
+.webui-lib-error,
+.webui-lib-block,
+.webui-lib-page .ui-settings-section {
+  margin-top: 22px;
+}
+
+.webui-lib-card {
+  overflow: hidden;
+  border-radius: var(--ha-radius-lg);
+  background: var(--ha-bg-surface);
+}
+
+.webui-lib-row {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-height: 56px;
+  align-items: center;
+  gap: var(--ha-space-3);
+  border: 0;
+  background: transparent;
+  padding: var(--ha-space-2) var(--ha-space-4);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+.webui-lib-row-btn {
+  cursor: pointer;
+}
+
+.webui-lib-row-btn:hover {
+  background: var(--ha-fill-hover);
+}
+
+.webui-lib-row-btn:active {
+  background: var(--ha-fill-active);
+}
+
+.webui-lib-row-btn:focus-visible {
+  outline: 2px solid var(--ha-focus);
+  outline-offset: -2px;
+}
+
+/* The line between rows starts at the text and runs to the card's edge. */
+.webui-lib-row + .webui-lib-row::before {
+  position: absolute;
+  inset: 0 0 auto var(--ha-space-4);
+  height: 1px;
+  background: var(--ha-border-default);
+  content: "";
+}
+
+.webui-lib-row-text {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--ha-space-0-5);
+}
+
+.webui-lib-row-title {
+  font-size: var(--ha-text-base);
+  font-weight: var(--ha-weight-medium);
+  line-height: var(--ha-leading-base);
+}
+
+.webui-lib-row-sub {
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-sm);
+  line-height: var(--ha-leading-sm);
+}
+
+.webui-lib-row-btn .webui-lib-row-title,
+.webui-lib-row-btn .webui-lib-row-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* In a detail row the label is the small line and the value is what is read. */
+.webui-lib-row-static .webui-lib-row-title {
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-sm);
+  font-weight: var(--ha-weight-regular);
+  line-height: var(--ha-leading-sm);
+}
+
+.webui-lib-row-static .webui-lib-row-sub {
+  color: var(--ha-text-primary);
+  font-size: var(--ha-text-base);
+  line-height: var(--ha-leading-base);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.webui-lib-chevron {
+  color: var(--ha-text-tertiary);
+}
+
+.webui-lib-empty {
+  display: flex;
+  min-height: 146px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ha-space-1);
+  border: 1px dashed var(--ha-border-strong);
+  border-radius: var(--ha-radius-lg);
+  padding: var(--ha-space-6);
+  text-align: center;
+}
+
+.webui-lib-empty-title {
+  margin: 0;
+  font-size: var(--ha-text-base);
+  font-weight: var(--ha-weight-medium);
+  line-height: var(--ha-leading-base);
+}
+
+.webui-lib-empty-body {
+  margin: 0;
+  max-width: 420px;
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-sm);
+  line-height: var(--ha-leading-sm);
+}
+
+.webui-lib-front {
+  margin: 22px 0 0;
+  border-radius: var(--ha-radius-lg);
+  background: var(--ha-bg-sunken);
+  padding: var(--ha-space-3) var(--ha-space-4);
+  color: var(--ha-text-secondary);
+  font-family: var(--ha-font-mono);
+  font-size: var(--ha-text-xs);
+  line-height: var(--ha-leading-sm);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.webui-lib-front + .webui-lib-block {
+  margin-top: var(--ha-space-3);
+}
+
+.webui-lib-doc {
+  padding: var(--ha-space-4);
+}
+
+.webui-lib-truncated {
+  margin: var(--ha-space-2) 0 0;
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-sm);
+  line-height: var(--ha-leading-sm);
+}
+
+@media (max-width: 719px) {
+  .webui-lib-back-bar,
+  .webui-lib-column {
+    padding: 12px 12px 40px;
+  }
+
+  .webui-lib-back-bar {
+    padding-block: var(--ha-space-1) 0;
+  }
+
+  .webui-lib-back {
+    min-height: var(--ha-control-xl);
+  }
+}
