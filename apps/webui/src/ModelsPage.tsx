@@ -6,7 +6,7 @@
 // saves, goes back to the old value on an error, and says what happened (saved, applies after the current turn,
 // the server's reason, or a session that expired with Reload). `ModelsView` only renders.
 //
-// Callers: `Settings.tsx` renders `ModelsPage` in its Models section.
+// Callers: `Settings.tsx` renders `ModelsPage` in its Models section; `BotForm.tsx` uses `modelLines` and `levelText`.
 import type { JSX } from "@solidjs/web";
 import { createEffect, createSignal, onCleanup } from "solid-js";
 import type { ChatApiDeps } from "./api";
@@ -32,6 +32,7 @@ export type RowStatus =
   | { kind: "expired" };
 export type ModelsState =
   | { kind: "loading" }
+  | { kind: "expired" }
   | { kind: "error"; reason: string }
   | { kind: "ready"; models: ModelsSnapshot };
 type Act = (key: string, action: ModelsAction, revert: () => void) => void;
@@ -53,7 +54,15 @@ const LEVEL_TEXT: Record<string, TextKey> = {
   low: "models.level.low",
   medium: "models.level.medium",
   high: "models.level.high",
+  xhigh: "models.level.xhigh",
+  max: "models.level.max",
 };
+
+/** A thinking level in the page's words; one we have no word for as it is. */
+export function levelText(locale: Locale, level: string): string {
+  const key = LEVEL_TEXT[level];
+  return key === undefined ? level : ourText(locale, key);
+}
 
 /** A model id as the row shows it: the model's name, then its route (k-webui-settings-1). */
 export function modelLines(id: string): { name: string; route?: string } {
@@ -132,17 +141,13 @@ function Groups(props: {
   const t = (key: TextKey, values?: Record<string, string | number>) => ourText(props.locale, key, values);
   const m = () => props.models;
   const busy = (key: string) => props.status[key]?.kind === "saving";
-  const level = (option: string) => {
-    const key = LEVEL_TEXT[option];
-    return key === undefined ? option : t(key);
-  };
   const thinking = (layer: "controller" | "self" | "mouth", value: string) => (
     <ValuePicker
       class="models-thinking"
       label={t("models.thinking")}
       value={value}
       options={m().thinkingLevels}
-      text={level}
+      text={(level) => levelText(props.locale, level)}
       disabled={busy(`thinking:${layer}`)}
       onPick={(next, revert) => props.onAction(`thinking:${layer}`, { target: "thinking", layer, level: next }, revert)}
     />
@@ -342,6 +347,16 @@ export function ModelsView(props: {
           {t("models.loading")}
         </p>
       ) : null}
+      {state().kind === "expired" ? (
+        <div class="models-error">
+          <p class="ui-field-error" role="alert">
+            {t("models.expired")}
+          </p>
+          <Button type="button" variant="outline" size="sm" onClick={props.onReload}>
+            {t("models.reload")}
+          </Button>
+        </div>
+      ) : null}
       {failure() === null ? null : (
         <div class="models-error">
           <p class="ui-field-error" role="alert">
@@ -395,13 +410,9 @@ export function ModelsPage(props: { locale: Locale; deps: ChatApiDeps; reads: nu
         if (live && mine === generation) setState({ kind: "ready", models });
       })
       .catch((failure: unknown) => {
-        const reason =
-          failure instanceof SessionExpired
-            ? ourText(props.locale, "models.expired")
-            : failure instanceof Error
-              ? failure.message
-              : String(failure);
-        if (live && mine === generation) setState({ kind: "error", reason });
+        if (!live || mine !== generation) return;
+        if (failure instanceof SessionExpired) setState({ kind: "expired" });
+        else setState({ kind: "error", reason: failure instanceof Error ? failure.message : String(failure) });
       });
   };
   const act: Act = (key, action, revert) => {

@@ -7,6 +7,7 @@
 // Callers: `Settings.tsx` renders `CapabilitiesPage` in its Capabilities section.
 import { createEffect, createSignal, onCleanup } from "solid-js";
 import type { ChatApiDeps } from "./api";
+import { SessionExpired } from "./modelsApi";
 import { type Locale, ourText, type TextKey } from "./text";
 import { Button } from "./ui";
 import { type Capabilities, fetchCapabilities } from "./workdeskApi";
@@ -14,6 +15,7 @@ import { type Capabilities, fetchCapabilities } from "./workdeskApi";
 export type CapabilityBadge = "enabled" | "off" | "needsToken" | "needsHelper";
 export type CapabilitiesState =
   | { kind: "loading" }
+  | { kind: "expired" }
   | { kind: "error"; reason: string }
   | { kind: "ready"; capabilities: Capabilities };
 
@@ -92,7 +94,12 @@ function cardsOf(locale: Locale, caps: Capabilities): Card[] {
   ];
 }
 
-export function CapabilitiesView(props: { locale: Locale; state: CapabilitiesState; onRetry: () => void }) {
+export function CapabilitiesView(props: {
+  locale: Locale;
+  state: CapabilitiesState;
+  onRetry: () => void;
+  onReload: () => void;
+}) {
   const t = (key: TextKey, values?: Record<string, string>) => ourText(props.locale, key, values);
   const state = () => props.state;
   const cards = () => {
@@ -110,6 +117,16 @@ export function CapabilitiesView(props: { locale: Locale; state: CapabilitiesSta
         <p class="caps-status" role="status">
           {t("caps.loading")}
         </p>
+      ) : null}
+      {state().kind === "expired" ? (
+        <div class="caps-error">
+          <p class="ui-field-error" role="alert">
+            {t("models.expired")}
+          </p>
+          <Button type="button" variant="outline" size="sm" onClick={props.onReload}>
+            {t("models.reload")}
+          </Button>
+        </div>
       ) : null}
       {failure() === null ? null : (
         <div class="caps-error">
@@ -158,10 +175,13 @@ export function CapabilitiesPage(props: { locale: Locale; deps: ChatApiDeps; rea
         if (live && mine === generation) setState({ kind: "ready", capabilities });
       })
       .catch((failure: unknown) => {
-        const reason = failure instanceof Error ? failure.message : String(failure);
-        if (live && mine === generation) setState({ kind: "error", reason });
+        if (!live || mine !== generation) return;
+        if (failure instanceof SessionExpired) setState({ kind: "expired" });
+        else setState({ kind: "error", reason: failure instanceof Error ? failure.message : String(failure) });
       });
   };
   createEffect(() => props.reads, load);
-  return <CapabilitiesView locale={props.locale} state={state()} onRetry={load} />;
+  return (
+    <CapabilitiesView locale={props.locale} state={state()} onRetry={load} onReload={() => window.location.reload()} />
+  );
 }

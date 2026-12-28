@@ -291,6 +291,8 @@ const en = {
   "models.level.low": "Low",
   "models.level.medium": "Medium",
   "models.level.high": "High",
+  "models.level.xhigh": "Extra high",
+  "models.level.max": "Max",
   "models.reviewer": "Reviewer chain",
   "models.reviewer.then": ", then ",
   "models.reviewer.max": "At most {n} per task",

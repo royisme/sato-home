@@ -6,6 +6,7 @@
 // Callers: `CommandPalette.tsx`, `CapabilitiesPage.tsx`. A test passes its own `fetch` and token.
 import type { ChatApiDeps } from "./api";
 import { isNumber, isObject, isString } from "./api-validate";
+import { SessionExpired } from "./modelsApi";
 
 /** One search hit: where it is (a file line or a conversation line) and its scrubbed snippet. */
 export type SearchHit = {
@@ -91,7 +92,9 @@ async function read<T>(
   const response = await deps.fetch(`/api/workdesk/${route}?${params.toString()}`);
   if (!response.ok) {
     const reason = (await response.text()).trim();
-    throw new Error(reason === "" ? `${response.status} ${response.statusText}`.trim() : reason);
+    const message = reason === "" ? `${response.status} ${response.statusText}`.trim() : reason;
+    if (response.status === 403) throw new SessionExpired(message);
+    throw new Error(message);
   }
   const body: unknown = await response.json();
   if (!valid(body)) throw new Error(`unexpected answer from /api/workdesk/${route}`);

@@ -26,10 +26,26 @@ import {
   saveBot,
 } from "./botSave";
 import { reasonOf } from "./chatStore";
+import { levelText, modelLines } from "./ModelsPage";
 import { openRoomHash } from "./route";
 import { BotSetupPanel } from "./settings/BotSetupPanel";
 import { ourText, type TextKey } from "./text";
-import { Button, Checkbox, Field, INPUT_LIMITS, Input, Label, NativeSelect, Textarea, useText } from "./ui";
+import {
+  Button,
+  Checkbox,
+  Field,
+  INPUT_LIMITS,
+  Input,
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemGroup,
+  ItemTitle,
+  Label,
+  Textarea,
+  useText,
+  ValuePicker,
+} from "./ui";
 
 /** A list's choices with the bot's own value first when the list lacks it, so a save keeps it. */
 const withOwn = (choices: readonly string[], own: string): string[] =>
@@ -246,34 +262,41 @@ export function BotForm(props: { chat: Chat; name: string | null; onClose: () =>
           />
         }
       >
-        <Field label={text("bot.model")}>
-          <NativeSelect disabled={submitting()} onChange={(event) => update({ model: event.currentTarget.value })}>
-            <option value="" selected={choice().model === ""}>
-              {text("bot.model.default")}
-            </option>
-            <For each={models()}>
-              {(model) => (
-                <option value={model} selected={choice().model === model}>
-                  {model}
-                </option>
-              )}
-            </For>
-          </NativeSelect>
-        </Field>
-        <Field label={text("bot.thinking")}>
-          <NativeSelect disabled={submitting()} onChange={(event) => update({ thinking: event.currentTarget.value })}>
-            <option value="" selected={choice().thinking === ""}>
-              {text("bot.thinking.default")}
-            </option>
-            <For each={levels()}>
-              {(level) => (
-                <option value={level} selected={choice().thinking === level}>
-                  {level}
-                </option>
-              )}
-            </For>
-          </NativeSelect>
-        </Field>
+        <ItemGroup class="webui-bot-picks">
+          <Item>
+            <ItemContent>
+              <ItemTitle>{text("bot.model")}</ItemTitle>
+            </ItemContent>
+            <ItemActions>
+              <ValuePicker
+                class="settings-value"
+                label={text("bot.model")}
+                value={choice().model}
+                options={["", ...models()]}
+                text={(model) => (model === "" ? text("bot.model.default") : model)}
+                lines={(model) => (model === "" ? { name: text("bot.model.default") } : modelLines(model))}
+                disabled={submitting()}
+                onPick={(model) => update({ model })}
+              />
+            </ItemActions>
+          </Item>
+          <Item>
+            <ItemContent>
+              <ItemTitle>{text("bot.thinking")}</ItemTitle>
+            </ItemContent>
+            <ItemActions>
+              <ValuePicker
+                class="settings-value"
+                label={text("bot.thinking")}
+                value={choice().thinking}
+                options={["", ...levels()]}
+                text={(level) => (level === "" ? text("bot.thinking.default") : levelText(props.chat.locale, level))}
+                disabled={submitting()}
+                onPick={(thinking) => update({ thinking })}
+              />
+            </ItemActions>
+          </Item>
+        </ItemGroup>
         <Show when={known().spaces.length > 0}>
           <fieldset class="webui-bot-spaces" disabled={submitting()}>
             <legend class="ui-label">{text("bot.spaces")}</legend>

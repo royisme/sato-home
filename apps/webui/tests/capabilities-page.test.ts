@@ -23,7 +23,7 @@ const CAPS: Capabilities = {
 };
 const noop = () => {};
 const render = (state: CapabilitiesState, locale: "en" | "zh" = "en") =>
-  renderToString(() => createComponent(CapabilitiesView, { locale, state, onRetry: noop }));
+  renderToString(() => createComponent(CapabilitiesView, { locale, state, onRetry: noop, onReload: noop }));
 
 describe("badges", () => {
   it("are off, needs helper, needs token or enabled", () => {
@@ -46,11 +46,15 @@ describe("view", () => {
     expect(html).toContain("~/.homeagent/config.json");
     expect(html).not.toContain("caps-card");
   });
-  it("an error shows the reason and Retry", () => {
-    const html = render({ kind: "error", reason: "token required" });
+  it("an error shows the reason and Retry, and expired shows Reload", () => {
+    const html = render({ kind: "error", reason: "boom" });
     expect(html).toContain('role="alert"');
-    expect(html).toContain("token required");
+    expect(html).toContain("boom");
     expect(html).toContain("Retry");
+    const expired = render({ kind: "expired" });
+    expect(expired).toContain("Session expired. Reload to reconnect.");
+    expect(expired).toContain("Reload");
+    expect(expired).not.toContain("Retry");
   });
   it("ready shows five cards with their badges and facts", () => {
     const html = render({ kind: "ready", capabilities: CAPS });

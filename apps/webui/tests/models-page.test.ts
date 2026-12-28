@@ -53,8 +53,13 @@ const render = (state: ModelsState, locale: "en" | "zh" = "en", status: Record<s
   );
 
 describe("models page", () => {
-  it("shows loading and an error with Retry", () => {
+  it("shows loading, expired with Reload, and an error with Retry", () => {
     expect(render({ kind: "loading" })).toContain("Reading models");
+    const expired = render({ kind: "expired" });
+    expect(expired).toContain("Session expired. Reload to reconnect.");
+    expect(expired).toContain("Reload");
+    expect(expired).not.toContain("Retry");
+    expect(render({ kind: "expired" }, "zh")).toContain("重新加载");
     const failed = render({ kind: "error", reason: "boom" });
     expect(failed).toContain("Could not read models: boom");
     expect(failed).toContain("Retry");

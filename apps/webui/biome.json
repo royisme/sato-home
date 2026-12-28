@@ -18,7 +18,7 @@
         "noLabelWithoutControl": {
           "level": "error",
           "options": {
-            "inputComponents": ["Input", "Textarea", "NativeSelect", "Checkbox"]
+            "inputComponents": ["Input", "Textarea", "Checkbox"]
           }
         }
       },

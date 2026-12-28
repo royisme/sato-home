@@ -284,6 +284,8 @@ export const zh: Record<TextKey, string> = {
   "models.level.low": "低",
   "models.level.medium": "中",
   "models.level.high": "高",
+  "models.level.xhigh": "很高",
+  "models.level.max": "最高",
   "models.reviewer": "审查链",
   "models.reviewer.then": "，然后 ",
   "models.reviewer.max": "每个任务最多 {n} 次",

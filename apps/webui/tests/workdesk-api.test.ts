@@ -2,6 +2,7 @@
 // one, each fetcher sends its parameters and the token to the right route and returns the checked answer, and a failed
 // or malformed read rejects with the server's reason.
 import { describe, expect, it } from "vitest";
+import { SessionExpired } from "../src/modelsApi";
 import {
   type Capabilities,
   fetchCapabilities,
@@ -85,8 +86,9 @@ describe("fetchers", () => {
     expect(await fetchCapabilities(deps)).toEqual(CAPS);
     expect(urls[0]).toBe("/api/workdesk/capabilities?token=to+k");
   });
-  it("a refusal rejects with the server's reason, a malformed answer with the route", async () => {
+  it("a refusal rejects with the server's reason (403 as SessionExpired), a malformed answer with the route", async () => {
     await expect(fetchCapabilities(recorder("token required", 403).deps)).rejects.toThrow("token required");
+    await expect(fetchCapabilities(recorder("token required", 403).deps)).rejects.toBeInstanceOf(SessionExpired);
     await expect(fetchSearch(recorder({ hits: 1 }).deps, "x")).rejects.toThrow("/api/workdesk/search");
   });
 });

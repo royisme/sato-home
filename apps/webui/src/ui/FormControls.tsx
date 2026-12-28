@@ -1,4 +1,4 @@
-// homeAgent's own form controls (k-webui-own): fields, inputs, native selects,
+// homeAgent's own form controls (k-webui-own): fields, inputs, value pickers,
 // checkboxes, text and a small accessible custom listbox backed by Solid context.
 import type { JSX } from "@solidjs/web";
 import { Dynamic, Portal } from "@solidjs/web";
@@ -109,28 +109,6 @@ export function Textarea(props: TextareaProps): JSX.Element {
         if (typeof props.onInput === "function") props.onInput(event);
       }}
     />
-  );
-}
-
-/** The chosen `<option>` carries `selected`; a `value` left undefined here would show an empty field. */
-export type NativeSelectProps = {
-  disabled?: boolean;
-  class?: string;
-  "aria-label"?: string;
-  onChange?: JSX.EventHandlerUnion<HTMLSelectElement, Event>;
-  children?: JSX.Element;
-};
-
-export function NativeSelect(props: NativeSelectProps): JSX.Element {
-  return (
-    <select
-      class={["ui-select", props.class]}
-      disabled={props.disabled}
-      aria-label={props["aria-label"]}
-      onChange={props.onChange}
-    >
-      {props.children}
-    </select>
   );
 }
 

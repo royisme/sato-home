@@ -818,6 +818,16 @@ body {
   display: contents;
 }
 
+/* Rows B8 and B9: the word keeps its width; a long model name is cut instead. */
+.webui-bot-picks .ui-item-content {
+  flex-shrink: 0;
+}
+
+.webui-bot-picks .ui-item-actions {
+  min-width: 0;
+  flex-shrink: 1;
+}
+
 /* Row B10: the spaces a bot is in. */
 .webui-bot-spaces {
   display: grid;
