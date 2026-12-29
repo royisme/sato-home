@@ -44,6 +44,43 @@ For [voice](http://127.0.0.1:8787/voice/), enable sound and microphone access.
 For Telegram, set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` before startup. Voice notes use FFmpeg.
 Try `/tasks` to check progress or `/approvals` to see pending requests. Use the buttons to approve or deny a request.
 
+## Test it yourself
+
+### Without any key
+
+```sh
+bun install
+bun run check
+```
+
+This runs the type checks and all tests of the gateway and the web page. It calls no model and ends with exit code 0.
+
+### With your keys
+
+Run `bun run doctor` first. It lists what is missing and never prints a key. Then start the gateway and try these:
+
+| Try | Expect |
+| --- | --- |
+| Open the [web page](http://127.0.0.1:8787/webui/) and ask for the chart in the quick start | The chart appears, and **Expand** opens it in **Artifacts** |
+| Open **Workbench**, enter a prompt, choose two models and press **Run** | Answer speed, first token and total time for each model |
+| Open the [voice page](http://127.0.0.1:8787/voice/), press **Enable sound and microphone** and ask a question | A spoken reply; the page’s log shows `audio starts` |
+| Speak while it is talking | The sound stops; the log shows `audio stopped (stop_playback …)` |
+
+Use headphones for the last one, so that the microphone does not hear the reply.
+The gateway log is `~/.homeagent/logs/gateway-<date>.ndjson`, one file a day.
+
+### The two-model voice path
+
+A small model can answer at once while a larger one works, and a judge can keep the agent silent when you talk to somebody else.
+Both are off by default. They run only in a voice room or on a voice device, and this repository has no client for either yet. The voice page above uses one model, so it does not show them.
+You can run the tests of their rules, with no key:
+
+```sh
+bun test ./apps/gateway/src/controller/mouth-route.test.ts ./apps/gateway/src/coordinator/mouth-gate.test.ts ./apps/gateway/src/coordinator/brain-state.test.ts ./apps/gateway/src/coordinator/brain-judge.test.ts
+```
+
+They cover who answers, when the agent stays silent, what happens after an interruption, and an answer that newer words made out of date. They use fake models, so they say nothing about how well a real model judges.
+
 ## How it works
 
 The [gateway](apps/gateway/src/) runs the conversation and dispatches longer jobs to an [executor](apps/gateway/src/executor/).
