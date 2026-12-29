@@ -12,7 +12,7 @@ import { brief } from "../executor/brief";
 import { openDb } from "../db/open";
 import { repointMovedTasks } from "../agent/layout";
 import { taskRootOf } from "../channels/telegram/telegram-tools";
-import { checkDeliverable, DELIVERABLE_NOTE, MAX_FILES, namedFiles, splitFileLines } from "./deliverables";
+import { checkDeliverable, DELIVERABLE_NOTE, isSecretPath, MAX_FILES, namedFiles, splitFileLines } from "./deliverables";
 
 let root: string;
 let outside: string;
@@ -81,6 +81,22 @@ test("secret-looking names are refused", () => {
   }
 });
 
+test("the one secret-path rule refuses private folders and credential names, not ordinary names", () => {
+  for (const path of [".env", ".ENV.local", ".git/config", "sub/.ssh/id_rsa", "node_modules/pkg/a.js", "server.key", "a.PEM",
+    ".npmrc", "keys.json", "id_rsa", "id_rsa.pub", "id_ed25519.pub", "credentials", "credentials.json", "sub/secrets.yaml"]) {
+    expect([path, isSecretPath(path)]).toEqual([path, true]);
+  }
+  for (const path of ["notes.md", "Secrets of the Sea.epub", "id_photo.jpg", "credential.txt", "secrets-notes.txt"]) {
+    expect([path, isSecretPath(path)]).toEqual([path, false]);
+  }
+  writeFileSync(join(root, "Secrets of the Sea.epub"), "book");
+  writeFileSync(join(root, "id_photo.jpg"), "photo");
+  symlinkSync(join(root, ".env"), join(root, "harmless.txt"));
+  expect(checkDeliverable(root, "Secrets of the Sea.epub")).toMatchObject({ name: "Secrets of the Sea.epub" });
+  expect(checkDeliverable(root, "id_photo.jpg")).toMatchObject({ name: "id_photo.jpg" });
+  expect(checkDeliverable(root, "harmless.txt")).toEqual({ refused: "secret-looking name" });
+});
+
 test("a 21 MB file is over the cap", () => {
   expect(checkDeliverable(root, "big.bin")).toEqual({ refused: "over 20 MB" });
 });
@@ -88,6 +104,16 @@ test("a 21 MB file is over the cap", () => {
 test("a text holding a secret is refused with the pattern name", () => {
   const result = checkDeliverable(root, "notes.md");
   expect("refused" in result && result.refused).toMatch(/^looks like it holds a secret \(.+\)$/);
+});
+
+test("a report with a uuid link and a sha256 is accepted, while a mixed 32-character run is refused", () => {
+  const uuid = "0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d";
+  const sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+  const mixed = "aB3dE5fG7hI9jK1lM3nO5pQ7rS9tU1vW";
+  writeFileSync(join(root, "link-report.md"), `See https://example.com/jobs/run-${uuid}\nsha256 ${sha256}\n`);
+  writeFileSync(join(root, "mixed-report.md"), `value ${mixed}\n`);
+  expect(checkDeliverable(root, "link-report.md")).toMatchObject({ name: "link-report.md", as: "document" });
+  expect(checkDeliverable(root, "mixed-report.md")).toEqual({ refused: "looks like it holds a secret (long key-like run)" });
 });
 
 test("a 5 MB txt is a document and a secret in it is still refused", () => {

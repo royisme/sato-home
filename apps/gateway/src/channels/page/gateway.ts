@@ -24,6 +24,9 @@ import type { OralApprovalView } from "../../voice/oral-approval";
 import type { PlaybackAck } from "../../voice/playback";
 import type { VoiceState } from "../../voice/scheduler";
 import { parseClientMessage, type ClientMessage } from "./client-messages";
+import { handleArtifactsRequest, isArtifactsPath, type ArtifactsDoor } from "./artifacts";
+import { benchRefusal, handleBenchRequest, isBenchPath } from "./bench";
+import type { Bench } from "../../ops/bench-run";
 import { handleBoardUpdate } from "./board-update-route";
 import { handleBotsRequest, type BotsDoor } from "./bots";
 import { handleConversationsRequest, type ConversationsDoor } from "./conversations";
@@ -67,7 +70,7 @@ const worklet = readFileSync(new URL("./worklet.js", import.meta.url), "utf8");
 /** Where the served page finds the token; the same literal in `src/channels/page/page.html` and `apps/webui/index.html`. */
 const TOKEN_SLOT = "__TOKEN__";
 
-/** The chat app shares the page's origin without creating a voice Turn (k-webuiserve-1). */
+/** The built web page at `/webui/`, which shares the voice debug page's origin (k-webuiserve-1). */
 const WEBUI_DIST = new URL("../../../../webui/dist/", import.meta.url);
 
 /**
@@ -135,11 +138,11 @@ export type GatewayOptions = {
   questions?: QuestionsDoor;
   /** A task's read-only tool stream (k-execstream-1), served at `GET /api/tasks/:id/stream`. */
   taskStream?: TaskStreamDoor;
-  /** A space's read-only files, diff and tasks (k-webui-artifact-1), served under `/api/workspace/`. */
-  workspace?: WorkspaceDoor;
+  workspace?: WorkspaceDoor; // A space's files, diff and tasks (k-webui-artifact-1).
+  artifacts?: ArtifactsDoor; // Named work across all conversations (k-artifacts-1).
   /** The chat app's read-only search and capability status (k-webui-workdesk-1), under `/api/workdesk/`. */
   workdesk?: WorkdeskDoor;
-  models?: ModelsDoor; // The owner's model routes at `/api/models` (k-models-control-1).
+  models?: ModelsDoor & { bench?: Bench }; // Model settings and the Workbench share the page's model door.
   /** Controlled remote web access & session auth (k-webauth-1); absent keeps open loopback mode. */
   webAuth?: WebAuthConfig;
   /** Optional home directory where `run/door.token` (mode 0600) is persisted while the server runs. */
@@ -211,7 +214,6 @@ export function startGateway(options: GatewayOptions): Gateway {
   if (options.doorTokenHome !== undefined) {
     writeDoorTokenFile(token, options.doorTokenHome);
   }
-  /** The built chat app at `/chat/`, if there is one; `/` always serves `src/channels/page/page.html` (r-webdrop-1). */
   const webui = readUiBundle(options.webuiDist ?? WEBUI_DIST);
   const turns = new WeakMap<object, TurnLike>();
   /** The page behind each socket, for its command memory and its own snapshot sequence. */
@@ -299,8 +301,11 @@ export function startGateway(options: GatewayOptions): Gateway {
       // The server is listening by the time a request arrives, so the port and peer IP are known.
       const port = serve.port!;
       const peerIp = auth.resolvePeerIp(request, serve);
-      if (!auth.hostAllowed(request.headers.get("host"), port)) return new Response("host not allowed", { status: 403 });
+      if (!auth.hostAllowed(request.headers.get("host"), port)) return new Response("host not allowed", { status: 403, headers: { "cache-control": "no-store" } });
       const url = new URL(request.url);
+      const artifactRoute = isArtifactsPath(url.pathname);
+      const benchRoute = isBenchPath(url.pathname);
+      const forbidden = (reason: string) => benchRoute ? benchRefusal(reason, 403) : new Response(reason, { status: 403, ...(artifactRoute ? { headers: { "cache-control": "no-store" } } : {}) });
       if (request.method === "GET" && url.pathname === "/healthz" && options.health !== undefined) {
         if (!auth.canReadHealth(request, peerIp)) return new Response("session required", { status: 401 });
         return options.health().then(healthResponse);
@@ -322,12 +327,7 @@ export function startGateway(options: GatewayOptions): Gateway {
         }
         return pageRoomToken(options.livekit ?? {});
       }
-      // k-devctl-1: the device door, behind the same token and origin checks as `/voice/token`;
-      // k-otapath-1: `/board/update` shares them (the lead's flash tool, not the door); k-pagechat-1: so do
-      // the page's text routes, whose stream lifts the server's idle timeout for its one request; k-botstore-1: so do
-      // the owner's bot routes; k-chatmodel-1: so do a conversation's model and the main session's;
-      // k-libread-1: so do the read-only library routes (routines, memory files and skills); k-provstore-1: so do the
-      // owner's provider routes.
+      // The owner's HTTP doors share the page token and Origin checks. Conversations and provider probes can lift the idle timeout.
       const botRoute = url.pathname === "/api/bots" || url.pathname.startsWith("/api/bots/") || url.pathname === "/api/members"
         || url.pathname === "/api/space-model" || url.pathname === "/api/main-model";
       const libraryRoute = url.pathname === "/api/routines"
@@ -337,10 +337,12 @@ export function startGateway(options: GatewayOptions): Gateway {
       const questionRoute = url.pathname.startsWith("/api/questions/");
       const taskRoute = isTaskStreamPath(url.pathname) || isWorkspacePath(url.pathname) || isWorkdeskPath(url.pathname) || isModelsPath(url.pathname); // k-execstream-1, k-webui-artifact-1, k-webui-workdesk-1.
       if (url.pathname.startsWith("/device/") || url.pathname === "/board/update" || url.pathname === "/input"
-        || url.pathname.startsWith("/api/conversations") || questionRoute || taskRoute || botRoute || libraryRoute || providerRoute) {
-        if (!auth.authorizeProtected(request, url, port, peerIp)) return new Response("token required", { status: 403 });
+        || url.pathname.startsWith("/api/conversations") || questionRoute || taskRoute || botRoute || libraryRoute || providerRoute || artifactRoute || benchRoute) {
+        if (!auth.authorizeProtected(request, url, port, peerIp)) return forbidden("token required");
         const origin = request.headers.get("origin");
-        if (origin !== null && !auth.originAllowed(origin, port)) return new Response("origin not allowed", { status: 403 });
+        if (origin !== null && !auth.originAllowed(origin, port)) return forbidden("origin not allowed");
+        if (artifactRoute) return handleArtifactsRequest(request, url, options.artifacts);
+        if (benchRoute) return handleBenchRequest(request, url, options.models?.bench);
         if (request.method === "POST" && url.pathname === "/api/conversations/approval") {
           return handleApprovalRequest(request, options.onApproval).then((response) => {
             for (const page of pages) pushState(page);
@@ -368,29 +370,30 @@ export function startGateway(options: GatewayOptions): Gateway {
         if (serve.upgrade(request, { data: {} })) return;
         return new Response("websocket upgrade failed", { status: 400 });
       }
-      if (url.pathname === "/") {
-        const pageTok = auth.pageTokenOrLogin(request, url);
-        if (pageTok instanceof Response) return pageTok;
-        return new Response(page.replaceAll(TOKEN_SLOT, pageTok), {
-          headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
-        });
-      }
       if (url.pathname === "/worklet.js") {
         return new Response(worklet, { headers: { "content-type": "application/javascript" } });
       }
-      if (request.method === "GET") {
-        if (url.pathname === "/chat") return new Response(null, { status: 308, headers: { location: "/chat/" } });
-        if (url.pathname === "/chat/") {
-          if (webui === null) return new Response("chat app not built: bun run webui:build", { status: 404 });
-          const pageTok = auth.pageTokenOrLogin(request, url);
-          if (pageTok instanceof Response) return pageTok;
-          return new Response(webui.indexHtml.replaceAll(TOKEN_SLOT, pageTok), {
-            headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
-          });
-        }
-        if (webui !== null && url.pathname.startsWith("/chat/assets/")) {
-          return readUiAsset(webui.assetsDir, url.pathname.slice("/chat".length)) ?? new Response("not found", { status: 404 });
-        }
+      const { pathname, search } = url;
+      let target: string | undefined;
+      if (pathname === "/") target = webui === null ? "/voice/" : "/webui/";
+      if (request.method === "GET" || request.method === "HEAD") {
+        if (pathname === "/webui" || pathname === "/voice") target = `${pathname}/`;
+        // Keep old /chat/ bookmarks and assets working, with no fragment so the browser keeps its room hash.
+        if (pathname === "/chat") target = "/webui/";
+        if (pathname.startsWith("/chat/")) target = `/webui${pathname.slice("/chat".length)}`;
+      }
+      if (target !== undefined) return new Response(null, { status: 302, headers: { location: target + search, "cache-control": "no-store" } });
+      if (pathname === "/voice/" || (request.method === "GET" && pathname === "/webui/")) {
+        const html = pathname === "/voice/" ? page : webui?.indexHtml;
+        if (html === undefined) return new Response("chat app not built: bun run webui:build", { status: 404 });
+        const pageTok = auth.pageTokenOrLogin(request, url);
+        if (pageTok instanceof Response) return pageTok;
+        return new Response(html.replaceAll(TOKEN_SLOT, pageTok), {
+          headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+        });
+      }
+      if (request.method === "GET" && webui !== null && pathname.startsWith("/webui/assets/")) {
+        return readUiAsset(webui.assetsDir, pathname.slice("/webui".length)) ?? new Response("not found", { status: 404 });
       }
       return new Response("not found", { status: 404 });
   };

@@ -19,7 +19,6 @@ export const DISTRIBUTION: DistributionPolicy = {
     allowedDomains: ["registry.npmjs.org", "github.com"],
     reviewer: { models: [], maxPerTask: 10 },
   },
-  canaryModel: `google/${GOOGLE_MODEL}`,
   scheduleVerifyJob: false,
   judgeModelDescription: "The judge's model id: an id starting with \"google/\" is asked at Google's Decisions API with GEMINI_API_KEY; \"off\" means no judge call, so the brain wakes only by the conversation's states or the mouth's hand-off (k-jevoff-1, k-geminidecision-1).",
   judgeBlockDescription: "The model that decides, for each owner message on voice, whether the agent's brain is woken (Google's Decisions API for google/* ids).",

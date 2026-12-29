@@ -209,6 +209,20 @@ test("unset drops the override, so the default applies again (s-cfgov-1)", async
   expect(JSON.parse(readFileSync(file(), "utf8"))).toEqual({});
 });
 
+test("unset drops an optional key with no default back to unset (task.canaryModel)", async () => {
+  expect(defaultConfig().task.canaryModel).toBeUndefined();
+  const t = io();
+  expect(await run(["set", "task.canaryModel", "custom/canary-model"], t.io)).toBe(0);
+  expect(loadConfig(env()).config.task.canaryModel).toBe("custom/canary-model");
+  expect(JSON.parse(readFileSync(file(), "utf8"))).toEqual({ task: { canaryModel: "custom/canary-model" } });
+
+  const u = io();
+  expect(await run(["unset", "task.canaryModel"], u.io)).toBe(0);
+  expect(u.out.at(-1)).toBe("unset task.canaryModel");
+  expect(loadConfig(env()).config.task.canaryModel).toBeUndefined();
+  expect(JSON.parse(readFileSync(file(), "utf8"))).toEqual({});
+});
+
 test("unset of a nested path drops that leaf only, and an unknown path exits 1", async () => {
   const t = io();
   expect(await run(["set", "task.defaultModel", "m/own"], t.io)).toBe(0);

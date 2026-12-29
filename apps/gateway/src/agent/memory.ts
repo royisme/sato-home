@@ -27,8 +27,10 @@ import type { Label } from "../coordinator/threads";
 import { findMemory, type SearchScope } from "./memory-search";
 import { reindexFile } from "./search-index";
 import { resolveEnv } from "../config";
+import { SECRET_KEYS } from "../config/env-store";
 import { loadSharedKeys, SECRET_VALUE_MIN } from "../config/shared-keys";
 import { editMemory, type EditResult, type MemoryEdit } from "./memory-write";
+import { providerKeys } from "./provider-keys";
 
 /** One note's character cap: a short fact, not a transcript. */
 export const NOTE_CAP = 1000;
@@ -61,17 +63,22 @@ export const noteDate = (now: Date) =>
 export const noteTime = (now: Date) => `${pad(now.getHours())}:${pad(now.getMinutes())}`;
 
 /**
- * The values of the allowlisted environment keys (`config.ts` ENV_KEYS) and owner-shared keys
- * (`config/shared-keys.ts`) that are set and long enough to be a real key. A note repeating one of
- * them would put a key in the persona directory, which RULES forbid, so the scan looks for them.
+ * The values of the secret environment keys (`config/env-store.ts` SECRET_KEYS), the owner-shared
+ * keys (`config/shared-keys.ts`) and the provider keys of pi's models.json (`agent/provider-keys.ts`)
+ * that are set and long enough to be a real key. A note repeating one of them would put a key in
+ * the persona directory, which RULES forbid, so the scan looks for them.
  */
 export function envSecretValues(
   env: Record<string, string | undefined> = resolveEnv(),
   shared: Record<string, string> = loadSharedKeys().keys,
+  providers: readonly string[] = providerKeys(),
 ): string[] {
-  return [...Object.values(env), ...Object.values(shared)].filter(
-    (value): value is string => value !== undefined && value.length >= SECRET_VALUE_MIN,
-  );
+  return [
+    ...Object.entries(env).flatMap(([name, value]) =>
+      SECRET_KEYS.includes(name) && value !== undefined ? [value] : []),
+    ...Object.values(shared),
+    ...providers,
+  ].filter((value) => value.length >= SECRET_VALUE_MIN);
 }
 
 /**
@@ -90,10 +97,22 @@ const SECRET_PATTERNS: readonly { name: string; re: RegExp }[] = [
   // `GEMINI_API_KEY = ...`, `token: ...`, `my_secret=...`: the name says what it is.
   { name: "key assignment", re: /\b[A-Za-z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD)\s*[=:]\s*\S{8,}/i },
   {
-    // A run of key-like characters; only a run with both a digit and a letter is a secret. The
-    // lookaheads hold the run's edges and its length; the alternation demands both, either order.
+    // A run of key-like characters with a digit and a letter that follows a word naming it (`key`,
+    // `token`, `secret`, `password`, `密钥`, `密码`) within 20 characters on the same line. It must
+    // not match a link or path (a `/` before the run), a `[secret]` mark, another line, or a run
+    // shorter than 32 characters. The lookaheads hold the run's edges and its character classes
+    // and the lookbehind is bounded, so a 1 MB text preview scrubs in milliseconds (k-artifacts-1).
+    name: "named long run",
+    re: /(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]{32,}(?![A-Za-z0-9_-]))(?=[A-Za-z0-9_-]*[0-9])(?=[A-Za-z0-9_-]*[A-Za-z])(?<=(?:key|token|(?<!\[)secret|password|密钥|密码)[^\n/]{0,20})[A-Za-z0-9_-]{32,}/i,
+  },
+  {
+    // A run of key-like characters with a mixed (digit and letter) piece of 14 or more. It must not
+    // match a piece of exactly 32, 40 or 64 hex characters unless `_` stands before it, so a uuid,
+    // a link, a file name, a job id and a git SHA stay whole while `sk_<hex>` and `dop_v1_<hex>`
+    // go. The lookaheads hold the run's edges, length and mixed piece without backtracking, so a
+    // 1 MB text preview scrubs in milliseconds (k-artifacts-1).
     name: "long key-like run",
-    re: /(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]{32,}(?![A-Za-z0-9_-]))[A-Za-z0-9_-]*(?:[0-9][A-Za-z0-9_-]*[A-Za-z]|[A-Za-z][A-Za-z0-9_-]*[0-9])[A-Za-z0-9_-]*(?![A-Za-z0-9_-])/,
+    re: /(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]{32,}(?![A-Za-z0-9_-]))(?=[A-Za-z0-9_-]*?(?<![A-Za-z0-9])(?!(?<!_)(?:[0-9a-fA-F]{32}|[0-9a-fA-F]{40}|[0-9a-fA-F]{64})(?![A-Za-z0-9]))(?=[A-Za-z]*[0-9])(?=[0-9]*[A-Za-z])[A-Za-z0-9]{14,})[A-Za-z0-9_-]{32,}/,
   },
 ];
 
@@ -302,12 +321,12 @@ export function createMemoryActions(options: {
   /** The conversation of a tool call's id (`threads.convOf`), which sets a search's default scope; absent reads as the old conversation. */
   convOf?(conversationId: ConversationId): Conv | undefined;
   refreshOpenNotes?(): Promise<void>;
-  envValues?: readonly string[];
+  envValues?: () => readonly string[];
   now?: () => Date;
   onStage?: Stage;
 }): MemoryActions {
   const memoryDir = join(options.personaDir, "memory");
-  const envValues = options.envValues ?? envSecretValues();
+  const envValues = options.envValues ?? envSecretValues;
   const now = options.now ?? (() => new Date());
   const onStage = options.onStage ?? (() => {});
   const runDir = options.runDir ?? dirname(options.personaDir);
@@ -315,7 +334,7 @@ export function createMemoryActions(options: {
   const reindex = (file: string) => reindexFile(options.database, runDir, join(options.personaDir, file), onStage, options.personaDir);
   return {
     append: (text) => {
-      const result = appendNote(memoryDir, text, now(), envValues);
+      const result = appendNote(memoryDir, text, now(), envValues());
       if (result.saved) {
         // append stays synchronous for its callers; the reindex logs its own failure.
         void reindex(`memory/${result.file}`);
@@ -326,7 +345,7 @@ export function createMemoryActions(options: {
       return result;
     },
     edit: async (edit) => {
-      const result = editMemory({ personaDir: options.personaDir, edit, now: now(), envValues, onStage });
+      const result = editMemory({ personaDir: options.personaDir, edit, now: now(), envValues: envValues(), onStage });
       if (result.saved) {
         onStage("memory_saved", { file: result.file, op: result.op, chars: result.chars, cap: result.cap });
         await reindex(result.file);

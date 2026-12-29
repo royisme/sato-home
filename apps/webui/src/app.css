@@ -1356,3 +1356,41 @@ body {
   overflow-wrap: anywhere;
   color: var(--ha-text-secondary);
 }
+
+/* The phone's More menu (k-artifacts-2); the rail itself needs no new rule. */
+.webui-rail-more {
+  display: none;
+}
+
+.webui-more-menu .ui-context-item:focus-visible {
+  outline: 2px solid var(--ha-focus);
+  outline-offset: -2px;
+}
+
+.webui-more-menu .ui-context-item[aria-current="page"] {
+  color: var(--ha-accent-solid-hover);
+  font-weight: var(--ha-weight-semibold);
+}
+
+@media (max-width: 719px) {
+  .webui-rail-item[data-phone="more"] {
+    display: none;
+  }
+
+  .webui-rail-more {
+    display: flex;
+  }
+
+  /* Over the bar, at its right end, under the thumb that opened it. */
+  .webui-more-menu {
+    right: var(--ha-space-2);
+    bottom: calc(56px + var(--ha-space-2));
+    min-width: 208px;
+  }
+
+  .webui-more-menu .ui-context-item {
+    min-height: 44px;
+    gap: var(--ha-space-3);
+    padding-inline: var(--ha-space-3);
+  }
+}

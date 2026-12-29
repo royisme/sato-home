@@ -97,7 +97,7 @@ const bots = createBotsDoor({
   models: () => [MODEL],
   controller: () => MODEL,
   switchController: async () => "same",
-  envValues: [], now, onStage: noStage,
+  envValues: () => [], now, onStage: noStage,
 });
 const store = createPiModelsStore({
   path: modelsPath, backupsDir: join(root, "backups"), config: () => defaultConfig(), skips: () => new Map(),

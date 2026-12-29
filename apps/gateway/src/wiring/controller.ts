@@ -35,7 +35,6 @@ import { skillLibraryRoot } from "../agent/skill-loop";
 import { backfillLibraryUse, createLibraryRecorder } from "../agent/library-use";
 import { refreshIndex, reindexFile } from "../agent/search-index";
 import { traceArchiveOf } from "../ops/trace-note";
-import { envSecretValues } from "../agent/memory";
 import { createOverflowStore } from "../agent/overflow-store";
 import { wakeAgendaLine } from "../ops/wake";
 import { createStageLog } from "../ops/log";
@@ -115,7 +114,7 @@ export function controllerOf(deps: {
 }
 
 export async function wireController(base: Base, tasks: Tasks, main: Main, jobs: Jobs) {
-  const { logStage, env, geminiKey, models, choice, known, shared } = base;
+  const { logStage, env, geminiKey, models, choice, known, secretValues } = base;
   // k-models-control-1: `self`'s model is read per turn, so a switch needs no restart; an unknown one follows the controller.
   const strong = (): LlmRef | undefined => { const ref = choice.strong(); return ref !== undefined && known(ref) ? ref : undefined; };
   const { db, journal, threads, registry, real, controller, featuresDir, toolCatalog, personaDir, host } = tasks;
@@ -161,9 +160,9 @@ export async function wireController(base: Base, tasks: Tasks, main: Main, jobs:
   // k-turntrace-1: a brain turn's scrubbed tool trace under turns/, indexed at once, and the factual trace note to self.
   const traceStage = createStageLog("agent/turn-trace.ts");
   const trace = traceArchiveOf({ personaDir, label: threads.label, notifier: real.notifier, announce: (row) => controller.announce?.(row), onStage: traceStage,
-    envValues: () => envSecretValues(env, shared.keys), reindex: (path) => reindexFile(db.database, config.workspace.root, path, traceStage, personaDir) });
+    envValues: secretValues, reindex: (path) => reindexFile(db.database, config.workspace.root, path, traceStage, personaDir) });
   // k-toolrepair-1: oversized tool results and cleared in-turn results go whole to the run directory's overflow store.
-  const overflow = createOverflowStore({ root: config.workspace.root, envValues: () => envSecretValues(env, shared.keys) });
+  const overflow = createOverflowStore({ root: config.workspace.root, envValues: secretValues });
   const controllerContext: ContextDeps = { journal, oneMind, system: (conv, identity) => buildInstructions(personaDir, personaLog, undefined, threads.nameOf(conv), identity),
       // The agent names a thread `thread:<name>` (k-spaceid-1): the list and every other conversation's line through `label`.
       threads: () => threads.list().map((thread) => threads.label(thread.conv)), label: threads.label, card: () => buildHomeCard(cardDeps).text, speech: cardDeps.speech,
@@ -173,12 +172,12 @@ export async function wireController(base: Base, tasks: Tasks, main: Main, jobs:
       memoryDir: join(personaDir, "memory"),
       tasksLine: tasksLineFrom(history, () => Date.now()), features: () => listFeatures(featuresDir),
       // The brain's bounded index (evo-a3); a mouth turn keeps the name-only `features` line above.
-      featureIndex: () => featureIndex(featuresDir, envSecretValues(env, shared.keys)),
+      featureIndex: () => featureIndex(featuresDir, secretValues()),
       // The brain's skill index beside it (k-skillindex-1).
       skillIndex: () => skillIndex(skillLibraryRoot(config.workspace.root)),
       topicIndex: () => topicIndex(join(personaDir, "memory")),
       // Out-of-window recall cues on brain owner turns (k-recall-cue-1): the existing index only, never a refresh here.
-      recallCue: createRecallCue({ database: db.database, timeZone: config.quietHours.timeZone, envValues: () => envSecretValues(env, shared.keys), onStage: createStageLog("coordinator/recall-cue.ts") }),
+      recallCue: createRecallCue({ database: db.database, timeZone: config.quietHours.timeZone, envValues: secretValues, onStage: createStageLog("coordinator/recall-cue.ts") }),
       wakeAgenda: (conv) => (conv === "self" ? wakeAgendaLine(db.database, config.quietHours.timeZone) : Promise.resolve(undefined)),
       timeZone: config.quietHours.timeZone, now: () => Date.now(),
       deferredLine: (conv) => toolCatalog.deferredLine(async () => (await conversation.deferredNames()).filter((name) => isControllerTool(name, conv))) };
@@ -189,9 +188,9 @@ export async function wireController(base: Base, tasks: Tasks, main: Main, jobs:
     context: controllerContext,
     tools: createToolRuntime({ registry, threads, rootDeferred: () => conversation.deferredNames(), createTask: api.createTask,
       openQuestions, activeTools, onReset: (conv) => staged.clear(conv),
-      brain: { root: config.workspace.root, database: db.database, get executor() { return config.executor; }, envValues: () => envSecretValues(env, shared.keys) },
+      brain: { root: config.workspace.root, database: db.database, get executor() { return config.executor; }, envValues: secretValues },
       // Tool batches run only while the owner's ptc.enabled is on, read live (k-wave4wire-1).
-      ptc: { enabled: () => tasks.settings().ptc.enabled, envValues: () => envSecretValues(env, shared.keys) },
+      ptc: { enabled: () => tasks.settings().ptc.enabled, envValues: secretValues },
       overflow, onStage: createStageLog("controller/tool-runtime.ts") }),
     journal, controller: controllerModel, models,
     fallback: { ...CONTROLLER_CHOICES[0]! }, promptDir: homeDir(), trace, overflow, now: () => Date.now(), onStage: createStageLog("controller/turn.ts"),
@@ -199,7 +198,7 @@ export async function wireController(base: Base, tasks: Tasks, main: Main, jobs:
   });
   // Plan B's silent maintenance turn (d-compact-isolation-1): the same context and model, never `talk()`, two tools bound to its conversation.
   const compactTurn = createCompactTurn({ context: controllerContext, database: db.database, threads, controller: controllerModel, models,
-    fallback: { ...CONTROLLER_CHOICES[0]! }, promptDir: homeDir(), envValues: () => envSecretValues(env, shared.keys), onStage: createStageLog("controller/compact-turn.ts"), peek: journal });
+    fallback: { ...CONTROLLER_CHOICES[0]! }, promptDir: homeDir(), envValues: secretValues, onStage: createStageLog("controller/compact-turn.ts"), peek: journal });
   // Staged hot-cache compaction (k-compact-stage-1): a candidate in memory after a turn, committed where the window moves anyway.
   const staged = createStagedCompactor({ database: db.database, journal, isBusy: (conv) => intake.isBusy(conv),
     generateCandidate: (conv, input, signal, maxThrough) => compactTurn.generateCandidate({ conv, input, signal, maxThrough }).then((result) => result.candidate),

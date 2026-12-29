@@ -82,13 +82,13 @@ test("listener and login check never disagree: starting with lan and switching c
   currentBind = "loopback";
   currentPw = undefined;
 
-  const rootRes = await fetch(`http://127.0.0.1:${gw.port}/`, {
+  const voiceRes = await fetch(`http://127.0.0.1:${gw.port}/voice/`, {
     headers: { host: `127.0.0.1:${gw.port}` },
   });
-  expect(rootRes.status).toBe(401);
-  expect(tokenInPage(await rootRes.text())).toBeUndefined();
+  expect(voiceRes.status).toBe(401);
+  expect(tokenInPage(await voiceRes.text())).toBeUndefined();
 
-  const chatRes = await fetch(`http://127.0.0.1:${gw.port}/chat/`, {
+  const chatRes = await fetch(`http://127.0.0.1:${gw.port}/webui/`, {
     headers: { host: `127.0.0.1:${gw.port}` },
   });
   expect(chatRes.status).toBe(401);
@@ -165,9 +165,9 @@ test("local privileges are decided from serve.requestIP peer address rather than
   expect(doorOnConfig.status).toBe(403);
 
   // DNS rebinding Host and malformed port checks stay enforced.
-  const badHost = await fetch(`http://127.0.0.1:${gw.port}/chat/`, { headers: { host: "evil.example.com" } });
+  const badHost = await fetch(`http://127.0.0.1:${gw.port}/webui/`, { headers: { host: "evil.example.com" } });
   expect(badHost.status).toBe(403);
-  const badPort = await fetch(`http://127.0.0.1:${gw.port}/chat/`, { headers: { host: "127.0.0.1:abc" } });
+  const badPort = await fetch(`http://127.0.0.1:${gw.port}/webui/`, { headers: { host: "127.0.0.1:abc" } });
   expect(badPort.status).toBe(403);
 });
 
@@ -211,8 +211,8 @@ test("non-loopback bind without HOMEAGENT_WEB_PASSWORD stays on 127.0.0.1 and lo
     ["web_bind_fallback", { requested: "lan", actual: "loopback", reason: "missing_web_password" }],
   ]);
 
-  // Gateway remained alive on 127.0.0.1 for local voice/chat page.
-  const localChat = await fetch(`http://127.0.0.1:${gw.port}/chat/`);
+  // Gateway remained alive on 127.0.0.1 for the local web page.
+  const localChat = await fetch(`http://127.0.0.1:${gw.port}/webui/`);
   expect(localChat.status).toBe(200);
   expect(tokenInPage(await localChat.text())).toBe(readDoorTokenFile(home));
 });
@@ -276,9 +276,9 @@ test("tailscale bind listens on both 127.0.0.1 and the Tailscale interface addre
     });
     gateways.push(gwDual);
 
-    const viaLoopback = await fetch(`http://127.0.0.1:${gwDual.port}/chat/`);
+    const viaLoopback = await fetch(`http://127.0.0.1:${gwDual.port}/webui/`);
     expect(viaLoopback.status).toBe(401);
-    const viaExtra = await fetch(`http://${extraIp}:${gwDual.port}/chat/`);
+    const viaExtra = await fetch(`http://${extraIp}:${gwDual.port}/webui/`);
     expect(viaExtra.status).toBe(401);
   }
 });
@@ -312,17 +312,19 @@ test("/healthz allows local loopback peers without a session and requires a vali
   expect(remoteUnauth.status).toBe(401);
 
   // Remote peer with valid session cookie reads /healthz, while replaying the single-use magic link gets 403.
-  const magic = new URL(gw.issueWebLink("/chat/")!);
+  const magic = new URL(gw.issueWebLink()!);
   const loginRes = await fetch(`http://127.0.0.1:${gw.port}${magic.pathname}${magic.search}`, {
     headers: { host: `100.64.0.9:${gw.port}`, "x-test-peer": "100.64.0.5" },
     redirect: "manual",
   });
   expect(loginRes.status).toBe(303);
+  expect(loginRes.headers.get("location")).toBe("/webui/");
   const replayMagic = await fetch(`http://127.0.0.1:${gw.port}${magic.pathname}${magic.search}`, {
     headers: { host: `100.64.0.9:${gw.port}`, "x-test-peer": "100.64.0.5" },
     redirect: "manual",
   });
   expect(replayMagic.status).toBe(403);
+  expect(await replayMagic.text()).toContain('name="next" value="/webui/"');
   const sessionCookie = cookiePair(loginRes.headers.get("set-cookie"));
   const remoteAuthed = await fetch(`http://127.0.0.1:${gw.port}/healthz`, {
     headers: { host: `100.64.0.9:${gw.port}`, "x-test-peer": "100.64.0.5", cookie: sessionCookie },
@@ -361,7 +363,7 @@ test("failed password rate-limiting is tracked per peer address in a bounded tab
         "x-test-peer": "192.168.1.99",
         "content-type": "application/x-www-form-urlencoded",
       },
-      body: "password=wrong-pw&next=/chat/",
+      body: "password=wrong-pw&next=/webui/",
       redirect: "manual",
     });
     expect(wrong.status).toBe(401);
@@ -373,7 +375,7 @@ test("failed password rate-limiting is tracked per peer address in a bounded tab
       "x-test-peer": "192.168.1.99",
       "content-type": "application/x-www-form-urlencoded",
     },
-    body: "password=correct-horse-battery&next=/chat/",
+    body: "password=correct-horse-battery&next=/webui/",
     redirect: "manual",
   });
   expect(attackerLocked.status).toBe(429);
@@ -387,7 +389,7 @@ test("failed password rate-limiting is tracked per peer address in a bounded tab
         "x-test-peer": `10.0.${Math.floor(i / 250)}.${(i % 250) + 1}`,
         "content-type": "application/x-www-form-urlencoded",
       },
-      body: "password=bad&next=/chat/",
+      body: "password=bad&next=/webui/",
       redirect: "manual",
     });
   }
@@ -404,10 +406,10 @@ test("failed password rate-limiting is tracked per peer address in a bounded tab
     redirect: "manual",
   });
   expect(ownerLogin.status).toBe(303);
-  expect(ownerLogin.headers.get("location")).toBe("/chat/");
+  expect(ownerLogin.headers.get("location")).toBe("/webui/");
   const sessionCookie = cookiePair(ownerLogin.headers.get("set-cookie"));
 
-  const authedChat = await fetch(`http://127.0.0.1:${gw.port}/chat/`, {
+  const authedChat = await fetch(`http://127.0.0.1:${gw.port}/webui/`, {
     headers: { host: `100.64.0.9:${gw.port}`, cookie: sessionCookie },
   });
   const csrfToken = tokenInPage(await authedChat.text())!;
@@ -447,7 +449,7 @@ test("failed password rate-limiting is tracked per peer address in a bounded tab
       "x-test-peer": "192.168.1.99",
       "content-type": "application/x-www-form-urlencoded",
     },
-    body: "password=correct-horse-battery&next=/chat/",
+    body: "password=correct-horse-battery&next=/webui/",
     redirect: "manual",
   });
   expect(unlocked.status).toBe(303);

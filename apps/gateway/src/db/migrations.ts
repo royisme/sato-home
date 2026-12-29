@@ -253,4 +253,11 @@ export const MIGRATIONS = [
       "ALTER TABLE ha_tasks ADD COLUMN active_since INTEGER",
     ],
   },
+  {
+    version: 43,
+    // k-bench-1: Workbench requests and measurements live apart from the conversation journal.
+    statements: [
+      `CREATE TABLE ha_bench (id TEXT PRIMARY KEY, at INTEGER NOT NULL, request TEXT NOT NULL, runs TEXT NOT NULL, ended_at INTEGER)`,
+    ],
+  },
 ] as const;

@@ -31,7 +31,7 @@ bun run webui:build
 bun run start
 ```
 
-Open [chat](http://127.0.0.1:8787/chat/). Next to **Spaces**, choose **Add a space** and name it **Build log**.
+Open the [web page](http://127.0.0.1:8787/webui/). Next to **Spaces**, choose **Add a space** and name it **Build log**.
 Ask for a chart.
 
 > Draw a bar chart titled “Build time (s)” with Mon 42, Tue 28, Wed 19.
@@ -40,7 +40,7 @@ Click **Expand** below the chart to open it in **Artifacts**. Use the model pick
 
 ## Using sato-home
 
-For [voice](http://127.0.0.1:8787/), enable sound and microphone access.
+For [voice](http://127.0.0.1:8787/voice/), enable sound and microphone access.
 For Telegram, set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` before startup. Voice notes use FFmpeg.
 Try `/tasks` to check progress or `/approvals` to see pending requests. Use the buttons to approve or deny a request.
 

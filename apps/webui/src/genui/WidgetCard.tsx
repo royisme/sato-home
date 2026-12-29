@@ -6,7 +6,8 @@
 // counts only when it comes from this frame's own window: a height is clamped to 80..1200 px, and a prompt goes
 // to `onSendPrompt`, which sends it through the room's composer path and never answers an approval (K9).
 //
-// Callers: `GenUiLine.tsx`. A test renders it on the server and fences its frame's attributes.
+// Callers: `GenUiLine.tsx` and `artifacts/ArtifactContent.tsx`. A test renders it on the server and fences its frame's attributes.
+import type { JSX } from "@solidjs/web";
 import { createMemo, createSignal, onCleanup, onSettled, Show } from "solid-js";
 import type { ChatWidget } from "../api-validate";
 import { type Locale, ourText } from "../text";
@@ -34,6 +35,8 @@ export function WidgetCard(props: {
   locale: Locale;
   onSendPrompt?: (text: string) => void;
   onExpand?: (widget: HtmlWidget) => void;
+  /** A line under the frame (k-artifacts-2). */
+  footer?: JSX.Element;
 }) {
   const [mode, setMode] = createSignal<"preview" | "source">("preview");
   const [loading, setLoading] = createSignal(true);
@@ -148,6 +151,7 @@ export function WidgetCard(props: {
           {ourText(props.locale, "genui.sendRefused")}
         </p>
       </Show>
+      {props.footer}
     </section>
   );
 }

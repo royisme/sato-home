@@ -24,9 +24,9 @@ const failing = (name: string, reason: string): RunnerResult => ({
   code: 1,
   stdout: `${DOCTOR_OK.split("\n").filter((line) => !line.startsWith(`ok ${name} —`)).join("\n")}\nfailed ${name} — ${reason}\n`,
 });
-/** The index.html a real `vite build` of apps/webui writes: the token slot and the /chat/ asset base. */
-const BUILT_HTML = '<script>window.__HA_TOKEN__="__TOKEN__"</script><script type="module" src="/chat/assets/index-new.js"></script>';
-const OLD_HTML = '<script>window.__HA_TOKEN__="__TOKEN__"</script><script type="module" src="/chat/assets/index-old.js"></script>';
+/** The index.html a real `vite build` of apps/webui writes, with the token slot and the /webui/ asset base. */
+const BUILT_HTML = '<script>window.__HA_TOKEN__="__TOKEN__"</script><script type="module" src="/webui/assets/index-new.js"></script>';
+const OLD_HTML = '<script>window.__HA_TOKEN__="__TOKEN__"</script><script type="module" src="/webui/assets/index-old.js"></script>';
 
 const roots: string[] = [];
 afterEach(() => {
@@ -183,8 +183,8 @@ test("a non-zero pre-switch doctor exit with no failed line stops the install", 
 });
 
 for (const [missing, html] of [
-  ["__TOKEN__", '<script type="module" src="/chat/assets/index-new.js"></script>'],
-  ["/chat/assets/", '<script>window.__HA_TOKEN__="__TOKEN__"</script><script type="module" src="/assets/index-new.js"></script>'],
+  ["__TOKEN__", '<script type="module" src="/webui/assets/index-new.js"></script>'],
+  ["/webui/assets/", '<script>window.__HA_TOKEN__="__TOKEN__"</script><script type="module" src="/assets/index-new.js"></script>'],
 ] as const) {
   test(`a staged build without ${missing} fails before the doctor and leaves dist intact`, async () => {
     const { calls, lines, webui, deps } = makeDeps({ builtHtml: html });

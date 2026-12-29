@@ -1,7 +1,7 @@
 // The structured mirror of the stage channel (s-log-1): every stage line the seven subsystem
 // scopes print also lands in `~/.homeagent/logs/gateway-<date>.ndjson` as one JSON object, with
-// the memory module's secret scan applied first (a bare 40-hex git SHA survives the scrub: it
-// names a build, s-verify-1). `~/.homeagent/run-<pid>.json` exists only while the gateway runs:
+// the memory module's secret scan applied first (its long key-like rule keeps a bare 40-hex git
+// SHA, which names a build: s-verify-1). `~/.homeagent/run-<pid>.json` exists only while the gateway runs:
 // an orderly exit removes it, and the next supervised start takes a file left by a crash
 // (d-homefiles-1). The mirror never changes the console line. The console line's
 // time and the mirrored `ts` are the Mac's local time with its offset (`localIso`, d-logtime-1).
@@ -59,23 +59,9 @@ export function createStageLog(label: string): Stage {
   };
 }
 
-/** A bare 40-hex run is a git SHA (self_restart's from/to): it names a build, so the mirror keeps
- * it. The environment values are checked first — a SHA an env value carries still goes — and the
- * secret patterns still run over everything else, so keeping one leaks no secret value. */
-const SHA = /\b[0-9a-f]{40}\b/g;
-
 /** Every string inside the fields, secrets removed; numbers, booleans and null pass through. */
 function scrubFields(value: unknown, envValues: readonly string[]): unknown {
-  if (typeof value === "string") {
-    const kept: string[] = [];
-    const masked = value.replace(SHA, (sha) => {
-      if (envValues.some((secret) => secret.includes(sha))) return sha;
-      kept.push(sha);
-      return `\u0000${kept.length - 1}\u0000`;
-    });
-    const scrubbed = scrubSecrets(masked, envValues);
-    return kept.length === 0 ? scrubbed : scrubbed.replace(/\u0000(\d+)\u0000/g, (_, index) => kept[Number(index)]!);
-  }
+  if (typeof value === "string") return scrubSecrets(value, envValues);
   if (Array.isArray(value)) return value.map((item) => scrubFields(item, envValues));
   if (value !== null && typeof value === "object") {
     return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, scrubFields(item, envValues)]));
@@ -145,17 +131,19 @@ export type GatewayLog = {
 
 /**
  * Write `run-<pid>.json` as running, prune old ndjson files, and return the mirror. `head` reads
- * the checkout's HEAD; `undefined` (git cannot say) simply leaves the key out.
+ * the checkout's HEAD; `undefined` (git cannot say) simply leaves the key out. `envValues` is read
+ * on each line inside the append's `try`, so an unreadable list drops the line instead of writing
+ * it unscrubbed.
  */
 export async function startGatewayLog(deps: {
   home: string;
   pid: number;
   now?: () => Date;
   head?: HeadReader;
-  envValues?: readonly string[];
+  envValues?: () => readonly string[];
 }): Promise<GatewayLog> {
   const now = deps.now ?? (() => new Date());
-  const envValues = deps.envValues ?? envSecretValues();
+  const envValues = deps.envValues ?? envSecretValues;
   const logsDir = join(deps.home, "logs");
   const housekeeping = (): void => {
     rotateConsoleLogs(logsDir);
@@ -176,21 +164,20 @@ export async function startGatewayLog(deps: {
     stage(scope, origin, stage, fields) {
       const at = now();
       // The task id, when the line names one, is a code-made id and is hoisted before the scrub,
-      // so the post-mortem can group lines by task even though a uuid-looking run inside `fields`
-      // is removed like any other key-like run.
+      // so the post-mortem can group lines by task whatever the scrub does to `fields`.
       const taskId =
         typeof fields.taskId === "string" ? fields.taskId
         : typeof fields.task === "string" ? fields.task
         : undefined;
-      const line = {
-        ts: localIso(at),
-        scope,
-        level: "info",
-        fields: scrubFields({ stage, ...fields }, envValues),
-        ...(taskId === undefined ? {} : { taskId }),
-        origin,
-      };
       try {
+        const line = {
+          ts: localIso(at),
+          scope,
+          level: "info",
+          fields: scrubFields({ stage, ...fields }, envValues()),
+          ...(taskId === undefined ? {} : { taskId }),
+          origin,
+        };
         appendFileSync(join(logsDir, `gateway-${noteDate(at)}.ndjson`), `${JSON.stringify(line)}\n`);
       } catch { /* a mirrored log line never stops the gateway */ }
     },

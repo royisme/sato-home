@@ -138,7 +138,7 @@ test("a page from another host is refused, the loopback page is served with the 
     const page = await fetch(`${base}/`, { headers: { host: "evil.example" } });
     expect(page.status).toBe(403);
 
-    const served = await fetch(`${base}/`);
+    const served = await fetch(`${base}/voice/`);
     expect(served.status).toBe(200);
     expect(served.headers.get("content-type")).toBe("text/html; charset=utf-8");
     expect(await tokenOf(base)).toMatch(/^[0-9a-f-]{36}$/);

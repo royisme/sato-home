@@ -21,7 +21,10 @@ import {
   pageToken,
 } from "./api";
 import type { QuestionApiDeps } from "./api-questions";
+import { ArtifactsPage } from "./artifacts/ArtifactsPage";
 import { BotForm } from "./BotForm";
+import { BenchPage } from "./bench/BenchPage";
+import { measureModel } from "./bench/draft";
 import { CommandPalette, type PaletteActions } from "./CommandPalette";
 import type { ChatLoader, Section } from "./chatStore";
 import { type ChatState, createChatLoader, createChatStore } from "./chatStore";
@@ -369,6 +372,23 @@ export function App(props: { locale: Locale; choices: SettingsChoices }) {
               >
                 {(route) => (
                   <Switch>
+                    <Match when={route().page === "artifacts"}>
+                      <ArtifactsPage
+                        deps={chat.questionDeps}
+                        fileUrl={(path) => api.fileUrl(path)}
+                        threads={state().threads ?? []}
+                        locale={props.locale}
+                        id={route().key}
+                      />
+                    </Match>
+                    <Match when={route().page === "bench"}>
+                      <BenchPage
+                        deps={chat.questionDeps}
+                        locale={props.locale}
+                        first={route().key}
+                        second={route().other ?? null}
+                      />
+                    </Match>
                     <Match when={route().page === "routines"}>
                       <RoutinesPage api={api} locale={props.locale} routineId={route().key} />
                     </Match>
@@ -386,7 +406,17 @@ export function App(props: { locale: Locale; choices: SettingsChoices }) {
         }
       >
         <div class="webui-main webui-main-settings">
-          <Settings locale={props.locale} choices={props.choices} onClose={() => setSettingsOpen(false)} />
+          <Settings
+            locale={props.locale}
+            choices={props.choices}
+            onClose={() => setSettingsOpen(false)}
+            onMeasure={(id) => {
+              measureModel(pageStorage(), id);
+              setSettingsOpen(false);
+              setBotForm(null);
+              openLibraryHash("bench");
+            }}
+          />
         </div>
       </Show>
       <Show when={paletteOpen()}>

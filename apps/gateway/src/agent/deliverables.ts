@@ -33,8 +33,17 @@ const TEXT_EXTENSIONS = new Set([
   ".py", ".sh", ".xml", ".svg",
 ]);
 const PHOTO_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp"]);
-const SECRET_SEGMENTS = new Set([".git", ".ssh", "node_modules"]);
-const SECRET_BASENAMES = [/^\.env/, /\.pem$/, /\.key$/, /^id_/, /^\.npmrc$/];
+const PRIVATE_FOLDERS = new Set([".git", ".ssh", "node_modules"]);
+
+/** Whether a path names a credential-like file or sits in a private folder; the one rule for leaving the home. */
+export function isSecretPath(path: string): boolean {
+  const segments = path.split(/[\\/]/u).filter(Boolean);
+  if (segments.some((segment) => PRIVATE_FOLDERS.has(segment.toLowerCase()))) return true;
+  const name = (segments.at(-1) ?? "").toLowerCase();
+  if (name.startsWith(".env") || name.endsWith(".pem") || name.endsWith(".key") || name === ".npmrc" || name === "keys.json") return true;
+  if (name.startsWith("id_") && (!name.slice(3).includes(".") || name.endsWith(".pub"))) return true;
+  return name === "credentials" || name.startsWith("credentials.") || name === "secrets" || name.startsWith("secrets.");
+}
 
 const FILE_LINE = /^FILE:\s*(\S.*)$/;
 
@@ -88,13 +97,7 @@ export function checkDeliverable(root: string, path: string): Deliverable | { re
   if ("refused" in checked) return checked;
   const { real, realRoot, name, sizeBytes } = checked;
   // The real path, not the given one, so a harmless-looking link to `.env` is still refused.
-  const segments = relative(realRoot, real).split(sep);
-  if (
-    segments.some((segment) => SECRET_SEGMENTS.has(segment)) ||
-    SECRET_BASENAMES.some((pattern) => pattern.test(basename(real)))
-  ) {
-    return { refused: "secret-looking name" };
-  }
+  if (isSecretPath(path) || isSecretPath(relative(realRoot, real))) return { refused: "secret-looking name" };
   if (sizeBytes > MAX_BYTES) return { refused: "over 20 MB" };
   const extension = extname(real).toLowerCase();
   // A text may be the whole 20 MB (a downloaded book); it is scanned in full all the same.

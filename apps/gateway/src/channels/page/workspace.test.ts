@@ -11,7 +11,8 @@ import { join } from "node:path";
 import { openDb } from "../../db/open";
 import { startGateway, tokenInPage, type GatewayState } from "./gateway";
 import type { PageConv } from "./page-files";
-import { handleWorkspaceRequest, isSecretName, type WorkspaceDoor } from "./workspace";
+import { handleWorkspaceRequest, type WorkspaceDoor } from "./workspace";
+import { isSecretPath } from "../../agent/deliverables";
 
 const SECRET = "env-value-0123456789abcdefgh";
 const BASE = "http://127.0.0.1:3000";
@@ -89,7 +90,12 @@ test("traversal is refused: .., an absolute path, a null byte, a symlink out; an
 });
 
 test("file: text is scrubbed and capped; a secret name is 403; a binary file is 415", async () => {
-  const { get } = await rig();
+  const { get, space } = await rig();
+  writeFileSync(join(space, ".npmrc"), "x");
+  mkdirSync(join(space, ".git"));
+  writeFileSync(join(space, ".git/config"), "x");
+  symlinkSync(join(space, ".env"), join(space, "harmless.txt"));
+  writeFileSync(join(space, "Secrets of the Sea.epub"), "book");
   const readme = await get("/api/workspace/file?conv=thread:id:1&path=readme.md");
   expect(readme.headers.get("cache-control")).toBe("no-store");
   expect(await readme.json()).toEqual({ path: "readme.md", name: "readme.md", bytes: 11 + SECRET.length, truncated: false, content: "hello\nkey [secret]\n" });
@@ -98,11 +104,14 @@ test("file: text is scrubbed and capped; a secret name is 403; a binary file is 
   const big = await (await get("/api/workspace/file?conv=thread:id:1&path=big.txt")).json();
   expect(big.truncated).toBe(true);
   expect(big.content.length).toBe(64 * 1024);
-  expect((await get("/api/workspace/file?conv=thread:id:1&path=.env")).status).toBe(403);
+  for (const path of [".env", ".npmrc", ".git/config", "harmless.txt", "out-link.txt"]) {
+    expect((await get(`/api/workspace/file?conv=thread:id:1&path=${encodeURIComponent(path)}`)).status).toBe(403);
+  }
+  expect((await get("/api/workspace/file?conv=thread:id:1&path=Secrets%20of%20the%20Sea.epub")).status).toBe(200);
   expect((await get("/api/workspace/file?conv=thread:id:1&path=blob.bin")).status).toBe(415);
   expect((await get("/api/workspace/file?conv=thread:id:1&path=notes")).status).toBe(400);
-  expect(["id_rsa", "server.pem", "a.key", ".env.local", "credentials.json", "secrets.yaml", "keys.json"].every(isSecretName)).toBe(true);
-  expect(isSecretName("notes.md")).toBe(false);
+  expect(["id_rsa", "id_rsa.pub", "server.pem", "a.key", ".env.local", "credentials.json", "secrets.yaml", "keys.json"].every(isSecretPath)).toBe(true);
+  expect(["notes.md", "Secrets of the Sea.epub", "id_photo.jpg"].every((name) => !isSecretPath(name))).toBe(true);
 });
 
 test("diff: no repository, or a parent repository, is unavailable; the space's own repository shows status and a scrubbed diff", async () => {

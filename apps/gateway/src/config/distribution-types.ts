@@ -28,8 +28,6 @@ export type DistributionPolicy = {
     allowedDomains: string[];
     reviewer: { models: string[]; maxPerTask: number };
   };
-  /** The model the daily canary task runs on. */
-  canaryModel: string;
   /** Whether the host schedules the gateway's own `verify:real smoke` run (s-verify-4). */
   scheduleVerifyJob: boolean;
   /** The `controller.judge.model` field's description. */

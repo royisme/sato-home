@@ -48,6 +48,8 @@ export function localItems(
 ): PaletteItem[] {
   const text = (key: TextKey) => ourText(locale, key);
   const pages: [LibraryPage, TextKey][] = [
+    ["artifacts", "rail.artifacts"],
+    ["bench", "rail.workbench"],
     ["routines", "rail.routines"],
     ["memory", "rail.memory"],
     ["skills", "rail.skills"],

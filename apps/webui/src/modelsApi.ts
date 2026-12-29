@@ -92,7 +92,7 @@ export const isPutAnswer = (value: unknown): value is { result: SwitchResult; mo
 const url = (deps: ChatApiDeps) => `/api/models?${new URLSearchParams({ token: deps.token() }).toString()}`;
 
 /** The server's reason: its JSON `error`, else its text, else the status. */
-async function failure(response: Response): Promise<Error> {
+export async function failure(response: Response): Promise<Error> {
   if (response.status === 403) return new SessionExpired("session expired");
   const text = (await response.text()).trim();
   let reason = text;

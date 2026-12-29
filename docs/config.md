@@ -114,6 +114,7 @@ A persisted edit takes effect on restart unless the caller also applies it at ru
 | <code>task</code> | <code>object</code> | <code>{"defaultModel":"google/gemini-3.5-flash-lite","allowlist":["google/gemini-3.5-flash-lite"]}</code> | See child fields | normal | The background task model settings. | Yes |
 | <code>task.agyModel</code> | <code>string</code> | <code>"gemini-4-hydrogen-high"</code> | minLength: 1 | normal | The model agy runs for homeAgent (a guest's turn, the ACP probe): a full id from agy's own list, set on every session before its first prompt, so agy's own default never runs. | Yes |
 | <code>task.allowlist</code> | <code>string[]</code> | <code>["google/gemini-3.5-flash-lite"]</code> | Each item: minLength: 1 | normal | The model identifiers permitted for background tasks. | Yes |
+| <code>task.canaryModel</code> | <code>string</code> | — | minLength: 1 | normal | The model the daily canary and the verify smoke run's canary task run on; unset, the canary runs on task.defaultModel. | Yes |
 | <code>task.defaultModel</code> | <code>string</code> | <code>"google/gemini-3.5-flash-lite"</code> | minLength: 1 | normal | The default model identifier for later background tasks. | Yes |
 
 ## voice

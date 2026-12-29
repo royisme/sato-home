@@ -1,0 +1,245 @@
+/* The Workbench's numbers table (k-bench-2): one for a batch and for two. */
+
+/* The numbers. One table for a batch and for two; the first column stays while the rest scrolls. */
+.bench-table-wrap {
+  overflow-x: auto;
+  border-radius: var(--ha-radius-lg);
+  background: var(--ha-bg-surface);
+}
+
+.bench-table-wrap:focus-visible {
+  outline: 2px solid var(--ha-focus);
+  outline-offset: 2px;
+}
+
+.bench-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--ha-text-sm);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--ha-leading-sm);
+}
+
+.bench-table :is(th, td) {
+  padding: 0 var(--ha-space-2);
+  font-weight: var(--ha-weight-regular);
+  text-align: end;
+  white-space: nowrap;
+}
+
+/* The last column holds "median of 2" on one line. */
+.bench-table td[data-words]:last-child:not([colspan]) {
+  min-width: 108px;
+}
+
+.bench-table .bench-error {
+  padding-block: var(--ha-space-1);
+}
+
+/* Words wrap, so a long basis cannot push the last column out of the window. */
+.bench-table td[data-words]:not([colspan]) {
+  min-width: 88px;
+  max-width: 116px;
+  white-space: normal;
+}
+
+.bench-table :is(th, td):first-child {
+  position: sticky;
+  z-index: 1;
+  left: 0;
+  min-width: 232px;
+  max-width: 300px;
+  background: var(--ha-bg-surface);
+  padding-inline-start: var(--ha-space-4);
+  text-align: start;
+}
+
+.bench-table :is(th, td):last-child {
+  padding-inline-end: var(--ha-space-4);
+}
+
+.bench-table [data-words] {
+  text-align: start;
+}
+
+.bench-table thead th {
+  padding-block: var(--ha-space-1-5);
+  border-bottom: 1px solid var(--ha-border-strong);
+  vertical-align: bottom;
+}
+
+.bench-sort {
+  display: inline-grid;
+  min-height: var(--ha-control-lg);
+  align-content: center;
+  border: 0;
+  border-radius: var(--ha-radius-sm);
+  background: transparent;
+  margin-inline: calc(-1 * var(--ha-space-1));
+  padding: 0 var(--ha-space-1);
+  color: var(--ha-text-primary);
+  font: inherit;
+  font-weight: var(--ha-weight-medium);
+  text-align: inherit;
+  cursor: pointer;
+}
+
+.bench-sort:hover {
+  background: var(--ha-fill-hover);
+}
+
+.bench-sort:focus-visible {
+  outline: 2px solid var(--ha-focus);
+}
+
+.bench-sort-name {
+  display: inline-flex;
+  align-items: center;
+  justify-content: inherit;
+  gap: var(--ha-space-1);
+}
+
+th:not(:first-child, [data-words]) .bench-sort-name {
+  justify-content: end;
+}
+
+.bench-unit {
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-xs);
+  font-weight: var(--ha-weight-regular);
+}
+
+/* A model's line is the median; its runs stand under it, smaller and set in. */
+.bench-table tbody + tbody tr:first-child > * {
+  border-top: 1px solid var(--ha-border-default);
+}
+
+.bench-median > * {
+  height: 52px;
+  font-size: var(--ha-text-base);
+}
+
+.bench-table .bench-median > td:not([data-words]) {
+  font-weight: var(--ha-weight-medium);
+}
+
+.bench-median [data-words] {
+  font-size: var(--ha-text-sm);
+}
+
+.bench-name {
+  display: grid;
+  min-width: 0;
+  padding-block: var(--ha-space-2);
+}
+
+.bench-name > span {
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: normal;
+}
+
+.bench-name > .bench-model-name {
+  font-weight: var(--ha-weight-medium);
+}
+
+.bench-name > .bench-warn {
+  color: var(--ha-warning);
+  font-size: var(--ha-text-xs);
+}
+
+.bench-one > * {
+  height: 30px;
+  color: var(--ha-text-secondary);
+}
+
+.bench-one:last-child > * {
+  height: 38px;
+  padding-bottom: var(--ha-space-2);
+}
+
+.bench-table .bench-one > :first-child {
+  padding-inline-start: calc(var(--ha-space-4) + var(--ha-space-3));
+}
+
+.bench-table .bench-why.bench-why {
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-sm);
+  font-weight: var(--ha-weight-regular);
+}
+
+.bench-table .bench-error {
+  color: var(--ha-danger);
+  overflow-wrap: anywhere;
+  text-align: start;
+  white-space: normal;
+}
+
+.bench-tag {
+  display: inline-grid;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  place-items: center;
+  border: 1px solid var(--ha-border-strong);
+  border-radius: var(--ha-radius-xs);
+  font-size: var(--ha-text-xs);
+  font-weight: var(--ha-weight-semibold);
+}
+
+.bench-tagged {
+  display: flex;
+  align-items: center;
+  gap: var(--ha-space-2);
+}
+
+.bench-defs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: var(--ha-space-3) var(--ha-space-6);
+  margin: var(--ha-space-2) 0 0;
+  padding-inline: var(--ha-space-4);
+  font-size: var(--ha-text-sm);
+  line-height: var(--ha-leading-sm);
+}
+
+.bench-defs dt {
+  font-weight: var(--ha-weight-medium);
+}
+
+.bench-defs dd {
+  margin: 0;
+  color: var(--ha-text-secondary);
+}
+
+@media (max-width: 719px) {
+  .bench-table :is(th, td):first-child {
+    min-width: 148px;
+    max-width: 148px;
+    padding-inline-start: var(--ha-space-3);
+  }
+
+  .bench-table td[data-words]:not([colspan]) {
+    min-width: 148px;
+  }
+
+  .bench-table .bench-one > :first-child {
+    padding-inline-start: var(--ha-space-4);
+  }
+
+  /* A sentence stays in the window while the empty cells scroll under it. */
+  .bench-table td[colspan="10"] > span {
+    position: sticky;
+    left: 156px;
+    display: block;
+    width: 196px;
+    padding-block: var(--ha-space-1);
+    white-space: normal;
+  }
+
+  .bench-sort {
+    min-height: var(--ha-control-xl);
+  }
+}

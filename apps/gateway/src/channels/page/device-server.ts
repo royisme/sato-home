@@ -13,6 +13,7 @@ import {
   readBoardLivekitCredentials,
   type BoardLinkRoomFactory,
 } from "../device/board-link";
+import type { WakeVerifier } from "../device/wake-verify";
 
 export type DeviceOptions = {
   host: string;
@@ -31,6 +32,8 @@ export type DeviceOptions = {
   onStage?: Stage;
   /** Told once per board link after it sent ready; `ask` goes over that link (d-toolsready-1). */
   onLinkReady?(device: string, ask: BoardAsk): void;
+  /** Optional local second-stage wake verifier for board `WKV1` pre-roll frames. */
+  verifyWake?: WakeVerifier;
 };
 
 type DeviceSocketData = { device: string };
@@ -41,8 +44,8 @@ const LINK_IDLE_TIMEOUT_SECONDS = 15;
 /** Backpressure limit in bytes (~8 s of 16 kHz mono PCM16) before closing a stalled board link. */
 const LINK_BACKPRESSURE_LIMIT_BYTES = 262144;
 
-/** Maximum WebSocket frame payload length accepted on `/device/link`. */
-const LINK_MAX_PAYLOAD_BYTES = 65536;
+/** Maximum WebSocket frame payload length accepted on `/device/link` (covers 2-3 s PCM16 wake-verify frames). */
+const LINK_MAX_PAYLOAD_BYTES = 131072;
 
 export type DeviceServer = {
   port: number;
@@ -67,6 +70,7 @@ export function startDeviceServer(device: DeviceOptions): DeviceServer {
     now: device.now,
     onStage: device.onStage,
     onReady: device.onLinkReady,
+    verifyWake: device.verifyWake,
   });
   const update = createBoardUpdate({ hub, onStage: device.onStage });
 

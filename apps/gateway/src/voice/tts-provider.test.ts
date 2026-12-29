@@ -125,6 +125,7 @@ test("the provider is read per reply: a /model switch between two replies change
     save: (patch) => saveConfig(patch),
   });
   try {
+    saveConfig({ voice: { tts: VOICE_PAIRS[0]!.tts } });
     await speak(tts);
     expect(choice.switchVoice(voicePairId(VOICE_PAIRS[1]!))).toBe("switched");
     // The switch is already visible in the config: no restart, the next reply picks it up.

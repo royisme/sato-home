@@ -345,8 +345,7 @@ export function startTelegramChannel(deps: TelegramChannelDeps): TelegramChannel
       ...(routineList === undefined ? {} : { routines: () => routineList.show() }),
       verdicts: createTelegramVerdicts({ database, language }),
       web: (_arg, conv) => {
-        const spaceName = deps.threads.nameOf(conv);
-        const nextPath = spaceName === undefined ? "/chat/" : `/chat/#thread:${encodeURIComponent(spaceName)}`;
+        const nextPath = isThread(conv) ? `/webui/#/${encodeURIComponent(conv)}` : "/webui/";
         const url = deps.issueWebLink?.(nextPath);
         if (url === undefined) return t(language(), "telegram.web.disabled");
         return {

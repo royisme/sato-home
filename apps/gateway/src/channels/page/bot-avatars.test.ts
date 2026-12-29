@@ -33,7 +33,7 @@ function fixture() {
     models: () => [],
     controller: () => ({ provider: "magpie", model: "auto/x" }),
     switchController: async () => "same",
-    envValues: [],
+    envValues: () => [],
     now: () => new Date(2026, 11, 15, 10, 0, 0).getTime(),
     onStage: (stage, fields) => { stages.push({ stage, ...(fields === undefined ? {} : { fields }) }); },
   });

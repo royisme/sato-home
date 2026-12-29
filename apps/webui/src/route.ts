@@ -1,11 +1,12 @@
 // The open room is a place the owner navigates to, so it is a route (`docs/web-rules.md`): the hash
-// `#/<encodeURIComponent(conv)>`, read on load and on `hashchange`. The gateway serves the page only
-// at `/`, so no path route is possible, and no router library is installed (k-pageview-1). (k-webui-6)
+// `#/<encodeURIComponent(conv)>`, read on load and on `hashchange`. The gateway serves the web page
+// at `/webui/`, so room navigation stays in the hash (k-pageview-1, k-webaddr-1).
 // The room's details drawer is view state the URL carries, as the cloud's `?settings=true`: the hash
 // holds `?details` while it is open. (evo-a1) `?to=<encoded bot name>` preselects a bot for the room's
 // composer, which takes it once; no encoded conv or name holds a raw `?` or `&`. (k-webui-7) The library
-// pages (`routines`, `memory`, `skills`) and their details use `#/<page>` and `#/<page>/<key>`; a
-// room's encoded conv never holds a raw `/` and never equals those names.
+// pages (`artifacts`, `bench`, `routines`, `memory`, `skills`) and their details use `#/<page>` and `#/<page>/<key>`,
+// and the Workbench compares two batches at `#/bench/<a>/<b>` (k-bench-2); a room's encoded conv never holds a raw
+// `/` and never equals those names.
 //
 // Callers: `App.tsx` reads the hash through `subscribeHash`, `readHash`, `libraryOfHash` and
 // `detailsOf`; `Composer.tsx` reads and takes the preselection; `Sidebar.tsx`, `BotForm.tsx`,
@@ -26,14 +27,24 @@ function partsOf(hash: string): { path: string; params: string[] } {
   return at < 0 ? { path: hash, params: [] } : { path: hash.slice(0, at), params: hash.slice(at + 1).split(/[?&]/) };
 }
 
-/** The three read-only library pages on the rail (k-webui-7). */
-export type LibraryPage = "routines" | "memory" | "skills";
+/** The pages on the rail beside the chats (k-webui-7; Artifacts, k-artifacts-2; the Workbench, k-bench-2). */
+export type LibraryPage = "artifacts" | "bench" | "routines" | "memory" | "skills";
 
-/** A parsed library hash: its page and optional decoded detail key (`null` for the list). */
-export type LibraryRoute = { page: LibraryPage; key: string | null };
+/** A parsed library hash: its page and optional decoded detail key (`null` for the list). Only the Workbench has a
+ * second key, the other batch of a comparison. */
+export type LibraryRoute = { page: LibraryPage; key: string | null; other?: string };
 
 const isLibraryPage = (value: string): value is LibraryPage =>
-  value === "routines" || value === "memory" || value === "skills";
+  value === "artifacts" || value === "bench" || value === "routines" || value === "memory" || value === "skills";
+
+/** One decoded detail key; null when it is empty or its percent-escape is malformed. */
+function keyOf(encoded: string): string | null {
+  try {
+    return decodeURIComponent(encoded) || null;
+  } catch {
+    return null;
+  }
+}
 
 /** The hash that opens a library list (`#/routines`) or one detail (`#/memory/<encoded>`). */
 export function libraryHash(page: LibraryPage, key: string | null = null): string {
@@ -52,19 +63,23 @@ export function libraryOfHash(hash: string): LibraryRoute | null {
   if (slash < 0) return null;
   const page = rest.slice(0, slash);
   if (!isLibraryPage(page)) return null;
-  const encoded = rest.slice(slash + 1);
-  if (encoded === "" || encoded.includes("/")) return null;
-  try {
-    const key = decodeURIComponent(encoded);
-    return key === "" ? null : { page, key };
-  } catch {
-    return null; // a malformed escape opens no library page
-  }
+  const [first = "", second, ...more] = rest.slice(slash + 1).split("/");
+  if (more.length > 0 || (second !== undefined && page !== "bench")) return null;
+  const key = keyOf(first);
+  if (key === null) return null;
+  if (second === undefined) return { page, key };
+  const other = keyOf(second);
+  return other === null ? null : { page, key, other };
 }
 
 /** Opens a library list or detail by setting the hash. */
 export function openLibraryHash(page: LibraryPage, key: string | null = null): void {
   window.location.hash = libraryHash(page, key);
+}
+
+/** Opens two Workbench batches side by side; the first is A. */
+export function openBenchCompare(a: string, b: string): void {
+  window.location.hash = `${libraryHash("bench", a)}/${encodeURIComponent(b)}`;
 }
 
 /** Clears the hash so no library page or room is open. */

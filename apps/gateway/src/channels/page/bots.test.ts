@@ -42,7 +42,7 @@ function fixture() {
       swapped.asked.push(`${provider}/${model}`);
       return swapped.result;
     },
-    envValues: [ENV_VALUE],
+    envValues: () => [ENV_VALUE],
     now: () => clock.now,
     onStage: (stage, fields) => { stages.push({ stage, ...(fields === undefined ? {} : { fields }) }); },
   });

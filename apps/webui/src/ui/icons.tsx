@@ -95,6 +95,26 @@ export const ArrowUp: Icon = (props) => (
   </SvgIcon>
 );
 
+export const ArrowDownWideNarrow: Icon = (props) => (
+  <SvgIcon {...props}>
+    <path d="m3 16 4 4 4-4" />
+    <path d="M7 20V4" />
+    <path d="M11 4h10" />
+    <path d="M11 8h7" />
+    <path d="M11 12h4" />
+  </SvgIcon>
+);
+
+export const ArrowUpNarrowWide: Icon = (props) => (
+  <SvgIcon {...props}>
+    <path d="m3 8 4-4 4 4" />
+    <path d="M7 4v16" />
+    <path d="M11 12h4" />
+    <path d="M11 16h7" />
+    <path d="M11 20h10" />
+  </SvgIcon>
+);
+
 export const BookOpen: Icon = (props) => (
   <SvgIcon {...props}>
     <path d="M12 7v14" />
@@ -190,6 +210,14 @@ export const FileText: Icon = (props) => (
   </SvgIcon>
 );
 
+export const FlaskConical: Icon = (props) => (
+  <SvgIcon {...props}>
+    <path d="M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2" />
+    <path d="M6.453 15h11.094" />
+    <path d="M8.5 2h7" />
+  </SvgIcon>
+);
+
 export const Globe: Icon = (props) => (
   <SvgIcon {...props}>
     <circle cx="12" cy="12" r="10" />
@@ -212,6 +240,62 @@ export const Image: Icon = (props) => (
     <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
     <circle cx="9" cy="9" r="2" />
     <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
+  </SvgIcon>
+);
+
+export const Shapes: Icon = (props) => (
+  <SvgIcon {...props}>
+    <path d="M8.3 10a.7.7 0 0 1-.626-1.079L11.4 3a.7.7 0 0 1 1.198-.043L16.3 8.9a.7.7 0 0 1-.572 1.1Z" />
+    <rect x="3" y="14" width="7" height="7" rx="1" />
+    <circle cx="17.5" cy="17.5" r="3.5" />
+  </SvgIcon>
+);
+
+export const Ellipsis: Icon = (props) => (
+  <SvgIcon {...props}>
+    <circle cx="12" cy="12" r="1" />
+    <circle cx="19" cy="12" r="1" />
+    <circle cx="5" cy="12" r="1" />
+  </SvgIcon>
+);
+
+export const List: Icon = (props) => (
+  <SvgIcon {...props}>
+    <path d="M3 5h.01" />
+    <path d="M3 12h.01" />
+    <path d="M3 19h.01" />
+    <path d="M8 5h13" />
+    <path d="M8 12h13" />
+    <path d="M8 19h13" />
+  </SvgIcon>
+);
+
+export const LayoutGrid: Icon = (props) => (
+  <SvgIcon {...props}>
+    <rect width="7" height="7" x="3" y="3" rx="1" />
+    <rect width="7" height="7" x="14" y="3" rx="1" />
+    <rect width="7" height="7" x="14" y="14" rx="1" />
+    <rect width="7" height="7" x="3" y="14" rx="1" />
+  </SvgIcon>
+);
+
+export const AudioLines: Icon = (props) => (
+  <SvgIcon {...props}>
+    <path d="M2 10v3" />
+    <path d="M6 6v11" />
+    <path d="M10 3v18" />
+    <path d="M14 8v7" />
+    <path d="M18 5v13" />
+    <path d="M22 10v3" />
+  </SvgIcon>
+);
+
+export const AppWindow: Icon = (props) => (
+  <SvgIcon {...props}>
+    <rect x="2" y="4" width="20" height="16" rx="2" />
+    <path d="M10 4v4" />
+    <path d="M2 8h20" />
+    <path d="M6 4v4" />
   </SvgIcon>
 );
 

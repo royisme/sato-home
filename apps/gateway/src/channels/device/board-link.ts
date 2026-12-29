@@ -17,6 +17,7 @@ import { AGENT_IDENTITY, STOP_TIMEOUT_MS, withTimeout } from "../voice/session";
 import { createRtcBoardLinkRoom } from "./board-link-room";
 import { CALL_RPC, TOOLS_RPC } from "./device-board";
 import type { BoardAsk } from "./device-board";
+import { isWakeVerifyFrame, parseWakeVerifyFrame, type WakeVerifier } from "./wake-verify";
 
 export { createRtcBoardLinkRoom };
 
@@ -67,6 +68,8 @@ export type BoardLinkHubOptions = {
   onStage?: Stage;
   /** Told once per link, after it sent ready; ask goes over that link and rejects once it closed (d-toolsready-1). */
   onReady?: (device: string, ask: BoardAsk) => void;
+  /** Optional second-stage local wake-word verifier for board `WKV1` binary frames. */
+  verifyWake?: WakeVerifier;
 };
 export type BoardLinkHub = {
   open(socket: BoardLinkSocket, device: string): void;
@@ -140,7 +143,8 @@ function parseBoardText(raw: string): ParsedBoardText | null {
 function createRelay(
   device: string,
   socket: BoardLinkSocket,
-  deps: Required<Pick<BoardLinkHubOptions, "credentials" | "createRoom" | "now" | "onStage" | "onReady">>,
+  deps: Required<Pick<BoardLinkHubOptions, "credentials" | "createRoom" | "now" | "onStage" | "onReady">> &
+    Pick<BoardLinkHubOptions, "verifyWake">,
   onDetached: (relay: RelayHandle) => void,
 ): RelayHandle {
   const openedAt = deps.now();
@@ -353,6 +357,30 @@ function createRelay(
       if (closed) return;
       if (typeof message !== "string") {
         const bytes = message instanceof Uint8Array ? message : new Uint8Array(message);
+        if (isWakeVerifyFrame(bytes)) {
+          const parsed = parseWakeVerifyFrame(bytes);
+          if (parsed === null) {
+            deps.onStage("wake_verify_bad_frame", { device, bytes: bytes.byteLength });
+            return;
+          }
+          let peak = 0;
+          for (let i = 0; i < parsed.pcm.length; i += 1) {
+            const abs = Math.abs(parsed.pcm[i]);
+            if (abs > peak) peak = abs;
+          }
+          const result = deps.verifyWake?.verify(parsed.pcm) ?? { accept: true, keyword: "", ms: 0, bypass: true };
+          deps.onStage("wake_verify", {
+            device,
+            id: parsed.id,
+            accept: result.accept ? 1 : 0,
+            bypass: result.bypass ? 1 : 0,
+            ms: result.ms,
+            samples: parsed.pcm.length,
+            peak,
+          });
+          safeSend(JSON.stringify({ type: "wake_verify_result", id: parsed.id, accept: result.accept }));
+          return;
+        }
         if (bytes.byteLength !== BOARD_FRAME_BYTES) {
           if (!badFrameLogged) {
             badFrameLogged = true;
@@ -402,6 +430,7 @@ export function createBoardLinkHub(options: BoardLinkHubOptions): BoardLinkHub {
     now: options.now ?? Date.now,
     onStage: options.onStage ?? createStageLog("channels/device/board-link.ts"),
     onReady: options.onReady ?? (() => {}),
+    verifyWake: options.verifyWake,
   };
   const byDevice = new Map<string, RelayHandle>();
   const bySocket = new WeakMap<BoardLinkSocket, RelayHandle>();

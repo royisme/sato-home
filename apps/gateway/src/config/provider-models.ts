@@ -56,7 +56,7 @@ export const isPiAddress = (url: string | undefined): url is string => {
 export type ProviderModels = {
   refresh(): Promise<boolean>;
   list(layer: CatalogLayer): ModelInfo[];
-  /** Available TTS models across voice providers (ElevenLabs discovered live when keyed, plus Fish and omnivoice). */
+  /** Available TTS models across voice providers (ElevenLabs discovered live when keyed, plus Fish, omnivoice and local Qwen3-TTS). */
   listTts?(): TtsModelInfo[];
   /** Where the discovered TTS list (ElevenLabs) came from; undefined when no key enables discovery. */
   ttsSource?(): CatalogSource | undefined;
@@ -162,6 +162,7 @@ export function createProviderModels(deps: {
       id: VOICE_PAIRS.find((pair) => pair.tts.provider === "elevenlabs")?.tts.model ?? "eleven_flash_v2_5",
     }] satisfies TtsModelInfo[],
     omnivoice: [{ provider: "omnivoice", id: "omnivoice" }] satisfies TtsModelInfo[],
+    breezeLocal: [{ provider: "breeze-local", id: "breeze-tts-2-q3-q4-offloadte" }] satisfies TtsModelInfo[],
   };
   const readCache = (name: string) => {
     try {
@@ -344,7 +345,7 @@ export function createProviderModels(deps: {
       return [...own.filter((model) => model.toolUse !== false), ...fromBlocks];
     },
     listTts() {
-      return [...builtinTts.fish, ...(cachedElevenLabs?.models ?? builtinTts.elevenlabs), ...builtinTts.omnivoice];
+      return [...builtinTts.fish, ...(cachedElevenLabs?.models ?? builtinTts.elevenlabs), ...builtinTts.omnivoice, ...builtinTts.breezeLocal];
     },
     ttsSource() {
       return hasElevenLabsKey ? elevenLabsSource : undefined;

@@ -12,7 +12,6 @@ import { startWatchdog } from "../ops/watchdog";
 import { OK, SELF_RESTART } from "../ops/exit-codes";
 import { onShutdown } from "../ops/shutdown";
 import { createStageLog } from "../ops/log";
-import { envSecretValues } from "../agent/memory";
 import { wireExtensions } from "./extensions";
 import type { Base } from "./base";
 import type { Main } from "./conversation";
@@ -23,7 +22,7 @@ import type { Channels } from "./channels";
 import type { Deliver } from "./delivery";
 
 export async function startServing(base: Base, tasks: Tasks, main: Main, jobs: Jobs, turns: Turns, channels: Channels, deliver: Deliver) {
-  const { logStage, supervised, stopStartupWatchdog, env, lifecycle, gatewayLog, choice, catalog, shared } = base;
+  const { logStage, supervised, stopStartupWatchdog, env, lifecycle, gatewayLog, choice, catalog, secretValues } = base;
   const { db, journal, real, controller, toolCatalog, settings } = tasks;
   const { conversation } = main;
   const { providerHealth, health } = jobs;
@@ -69,7 +68,7 @@ export async function startServing(base: Base, tasks: Tasks, main: Main, jobs: J
   providerHealth.start(telegramChannel.telegram);
   // The Wave 4 extensions (k-wave4wire-1): all off by default, so nothing starts; a failed start never stops this one (E3).
   const extensions = await wireExtensions({
-    config: settings(), env, runDir: config.workspace.root, envValues: () => envSecretValues(env, shared.keys),
+    config: settings(), env, runDir: config.workspace.root, envValues: secretValues,
     browserSettings: () => settings().browser, onStage: createStageLog("wiring/extensions.ts"),
   });
   // k-browsertools-1: the browser_* tools drive this host; it starts nothing while browser.enabled is off.
@@ -101,7 +100,7 @@ export async function startServing(base: Base, tasks: Tasks, main: Main, jobs: J
   });
   await lifecycle.announce(recovery);
 
-  console.log(`homeagent server on http://127.0.0.1:${loop.port} - open it and click enable (Ctrl-C stops)`);
+  console.log(`homeagent server on http://127.0.0.1:${loop.port}/ (Ctrl-C stops)`);
 
   onShutdown((signal) => { lifecycle.markExit(signal); gatewayLog.exited(); }, [
     () => intake.close(), () => stopWatchdog?.(), () => health?.stop(), () => providerHealth.stop(), () => delivery.stop(),

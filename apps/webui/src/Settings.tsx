@@ -60,7 +60,13 @@ function isLanguageChoice(value: string): value is LanguageChoice {
   return value === "system" || value === "en" || value === "zh";
 }
 
-export function Settings(props: { locale: Locale; choices: SettingsChoices; onClose: () => void }) {
+export function Settings(props: {
+  locale: Locale;
+  choices: SettingsChoices;
+  onClose: () => void;
+  /** Opens the Workbench for one model; the Models rows offer it. */
+  onMeasure?: (id: string) => void;
+}) {
   const { t } = useText();
   const api = createChatApi({ fetch: (url, init) => window.fetch(url, init), token: pageToken });
   const [view, setView] = createSignal<View>({ section: PAGE });
@@ -244,6 +250,7 @@ export function Settings(props: { locale: Locale; choices: SettingsChoices; onCl
                 locale={props.locale}
                 deps={{ fetch: (url, init) => window.fetch(url, init), token: pageToken }}
                 reads={reads()}
+                onMeasure={props.onMeasure}
               />
             ) : null}
           </Tabs.Content>

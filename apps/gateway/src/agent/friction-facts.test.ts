@@ -49,7 +49,7 @@ const bash = async (db: SqliteDatabase, id: string, at: number, callId: string, 
 
 test("migration 40 adds ha_guard_events with its decision check and ha_friction_notes keyed by kind and key", async () => {
   const db = await database();
-  expect(await db.get("PRAGMA user_version")).toEqual({ user_version: 42 });
+  expect(await db.get("PRAGMA user_version")).toEqual({ user_version: 43 });
   await db.run("INSERT INTO ha_guard_events (at, source, decision, rule, head) VALUES (1, 'brain', 'deny', 'r', 'h')");
   await expect(db.run("INSERT INTO ha_guard_events (at, source, decision, rule, head) VALUES (1, 'brain', 'allow', 'r', 'h')")).rejects.toThrow();
   await db.run("INSERT INTO ha_friction_notes (kind, key, first_at, last_at) VALUES ('f4', 'curl -s', 1, 1)");

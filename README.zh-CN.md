@@ -31,7 +31,7 @@ bun run webui:build
 bun run start
 ```
 
-打开[聊天页](http://127.0.0.1:8787/chat/)，点「空间」旁的「添加空间」，取名为 **Build log**。
+打开[网页](http://127.0.0.1:8787/webui/)，点「空间」旁的「添加空间」，取名为 **Build log**。
 试着让它画一张图。
 
 > 画一张标题为「构建耗时（秒）」的柱状图，周一 42，周二 28，周三 19。
@@ -40,7 +40,7 @@ bun run start
 
 ## 日常使用
 
-打开[语音页](http://127.0.0.1:8787/)，启用声音并允许访问麦克风。
+打开[语音页](http://127.0.0.1:8787/voice/)，启用声音并允许访问麦克风。
 要接入 Telegram，请在启动前设置 `TELEGRAM_BOT_TOKEN` 和 `TELEGRAM_CHAT_ID`。收发语音消息还需要 FFmpeg。
 在 Telegram 里发 `/tasks` 看任务进度，发 `/approvals` 看待处理的请求。用按钮允许或拒绝请求。
 

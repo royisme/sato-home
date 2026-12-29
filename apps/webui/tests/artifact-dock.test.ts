@@ -1,31 +1,18 @@
 // Purpose: the Artifact Dock (k-webui-artifact-1) renders on the server: its tab strip with one selected tab in both
-// locales, the Artifacts tab empty and populated (newest first, a switcher only for more than one, no Expand inside
-// the dock), the Files and Changes views and the Tasks view per state, and the width clamp and kept width.
+// locales, the Artifacts tab empty, listed, opened (no Expand inside the dock) and gone (k-artifacts-2),
+// the Files and Changes views and the Tasks view per state, and the width clamp and kept width.
 import { renderToString } from "@solidjs/web";
 import { createComponent } from "solid-js";
 import { describe, expect, it } from "vitest";
-import type { ChatLine } from "../src/api";
+import type { ChatWidget } from "../src/api-validate";
+import type { Artifact } from "../src/artifacts/artifactsApi";
+import type { Content } from "../src/artifacts/content";
+import { DockArtifactsView } from "../src/artifacts/DockArtifacts";
+import type { ListLoad } from "../src/artifacts/listRead";
 import { clampDockWidth, DOCK_DEFAULT, DockTabStrip, savedDockWidth } from "../src/dock/ArtifactDock";
-import { ArtifactsTab, artifactsOf, selectedArtifact } from "../src/dock/ArtifactsTab";
 import { ChangesView, FilesView } from "../src/dock/FilesTab";
 import { TasksView } from "../src/dock/TasksTab";
 
-const widgetLine = (seq: number, title: string, kind: "html" | "chart"): ChatLine => ({
-  seq,
-  at: seq,
-  kind: "widget",
-  text: title,
-  missing: 0,
-  widget:
-    kind === "html"
-      ? { kind: "html", title, html: "<b>hi</b>" }
-      : { kind: "chart", chartType: "bar", title, data: [{ label: "Mon", value: 2 }] },
-});
-const LINES: ChatLine[] = [
-  { seq: 1, at: 1, kind: "owner_said", text: "hi", missing: 0 },
-  widgetLine(2, "Form", "html"),
-  widgetLine(5, "Week", "chart"),
-];
 const DEPS = { fetch: async () => new Response("{}"), token: () => "tok" };
 const noop = () => {};
 
@@ -42,33 +29,62 @@ describe("tab strip", () => {
 });
 
 describe("artifacts", () => {
-  it("lists the room's widgets newest first and picks the selected one, else the newest", () => {
-    const items = artifactsOf(LINES);
-    expect(items.map((item) => item.seq)).toEqual([5, 2]);
-    expect(selectedArtifact(items, 2)?.seq).toBe(2);
-    expect(selectedArtifact(items, 99)?.seq).toBe(5);
-    expect(selectedArtifact([], null)).toBeUndefined();
+  const items: Artifact[] = [
+    { id: "w:5", kind: "chart", title: "Week", at: 5, conv: "thread:a", space: "a" },
+    {
+      id: "f:n/r.md",
+      kind: "file",
+      title: "r.md",
+      path: "/h/n/r.md",
+      bytes: 3,
+      modifiedAt: 2,
+      at: 2,
+      conv: null,
+      space: null,
+    },
+  ];
+  const view = (load: ListLoad, openId: string | null, content: Content = { kind: "loading" }) =>
+    renderToString(() =>
+      createComponent(DockArtifactsView, {
+        locale: "en",
+        load,
+        openId,
+        content,
+        now: 10,
+        fileUrl: (path: string) => path,
+        onOpen: noop,
+        onOpenPage: noop,
+        onRetryList: noop,
+        onRetryContent: noop,
+        onRefuse: noop,
+      }),
+    );
+  const ready = (list: Artifact[]): ListLoad => ({ kind: "ready", list: { items: list, truncated: false } });
+
+  it("shows the empty note for a room with nothing made", () => {
+    expect(view(ready([]), null)).toContain("Nothing made in this room yet.");
   });
 
-  it("shows the empty note with no widget", () => {
-    const html = renderToString(() =>
-      createComponent(ArtifactsTab, { lines: LINES.slice(0, 1), locale: "en", selectedSeq: null, onSelect: noop }),
-    );
-    expect(html).toContain("No widgets or charts in this room yet.");
-  });
-
-  it("shows the switcher and the selected widget, with no Expand inside the dock", () => {
-    const html = renderToString(() =>
-      createComponent(ArtifactsTab, { lines: LINES, locale: "en", selectedSeq: 2, onSelect: noop }),
-    );
-    expect(html).toContain('role="listbox"');
+  it("lists the room's files and widgets as rows without size or room", () => {
+    const html = view(ready(items), null);
+    expect(html.match(/artifacts-dock-row/g)?.length).toBe(2);
     expect(html).toContain("Week");
-    expect(html).toContain('sandbox="allow-scripts"');
+    expect(html).not.toContain("3 B");
+  });
+
+  it("opens a widget in place with the way back and to its page, with no Expand", () => {
+    const widget: ChatWidget = { kind: "chart", chartType: "bar", title: "Week", data: [{ label: "Mon", value: 2 }] };
+    const html = view(ready(items), "w:5", { kind: "widget", widget });
+    expect(html).toContain("All in this room");
+    expect(html).toContain("Open page");
+    expect(html).toContain("genui-chart");
     expect(html).not.toContain("Expand");
-    const one = renderToString(() =>
-      createComponent(ArtifactsTab, { lines: LINES.slice(0, 2), locale: "en", selectedSeq: null, onSelect: noop }),
-    );
-    expect(one).not.toContain('role="listbox"');
+  });
+
+  it("says gone for a widget the room's list does not hold", () => {
+    const html = view(ready(items), "w:99");
+    expect(html).toContain("This file is gone");
+    expect(html).not.toContain("Open page");
   });
 });
 

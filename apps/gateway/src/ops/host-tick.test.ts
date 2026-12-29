@@ -103,7 +103,7 @@ test("a failed job defaults to one ops stage line in the ndjson mirror", async (
   const home = mkdtempSync(join(process.cwd(), ".local", "host-tick-"));
   const clock = new FakeClock();
   const log = await startGatewayLog({
-    home, pid: process.pid, now: () => new Date(clock.now()), head: async () => undefined, envValues: [],
+    home, pid: process.pid, now: () => new Date(clock.now()), head: async () => undefined, envValues: () => [],
   });
   const printed = spyOn(console, "log").mockImplementation(() => {});
   const stop = startHostTick({

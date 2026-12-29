@@ -5,14 +5,19 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { RunTaskDeps } from "../agent/run-task";
+import { liveConfig } from "../config/store";
 import type { TaskEvent } from "../executor/types";
-import { canaryTask, CANARY_MODEL } from "./canary-task";
+import { canaryTask } from "./canary-task";
 import { readCanary, canaryPath } from "./canary-state";
 import { canaryFailureLine, runCanary } from "./canary";
 
 for (const writeAnswer of [true, false]) {
   test(`canary runs in its scratch repo with the durable driver and check: answer written = ${writeAnswer}`, async () => {
     const home = mkdtempSync(join(tmpdir(), "canary-test-"));
+    const settings = liveConfig.current!;
+    const configured = { canaryModel: settings.task.canaryModel, defaultModel: settings.task.defaultModel };
+    settings.task.canaryModel = undefined;
+    settings.task.defaultModel = "custom/default-model";
     const starts: { cwd: string; model?: string }[] = [];
     const executor: RunTaskDeps["startExecutor"] = (kind, params) => {
       expect(kind).toBe("pi");
@@ -36,7 +41,7 @@ for (const writeAnswer of [true, false]) {
       expect(readCanary(home)).toEqual(result);
       expect(starts).toHaveLength(1);
       expect(starts[0]!.cwd).toEndWith("/repo"); // the scratch repo is both root and cwd (r-home-1)
-      expect(starts[0]!.model).toBe(CANARY_MODEL);
+      expect(starts[0]!.model).toBe("custom/default-model");
       expect(existsSync(join(home, "canary.sqlite"))).toBe(false);
       const db = new Database(join(home, "verify", "canary.sqlite"), { readonly: true });
       try {
@@ -50,9 +55,41 @@ for (const writeAnswer of [true, false]) {
       // sibling fixture directory is removed at the end.
       expect(starts[0]!.cwd.startsWith(`${home}/`)).toBe(false);
       expect(readdirSync(dirname(home)).filter((name) => name.startsWith(`${basename(home)}-canary-repo-`))).toEqual([]);
-    } finally { rmSync(home, { recursive: true, force: true }); }
+    } finally {
+      settings.task.canaryModel = configured.canaryModel;
+      settings.task.defaultModel = configured.defaultModel;
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 }
+
+test("task.canaryModel wins over task.defaultModel when the owner sets it", async () => {
+  const home = mkdtempSync(join(tmpdir(), "canary-model-"));
+  const settings = liveConfig.current!;
+  const configured = { canaryModel: settings.task.canaryModel, defaultModel: settings.task.defaultModel };
+  settings.task.defaultModel = "custom/default-model";
+  settings.task.canaryModel = "custom/canary-model";
+  const models: (string | undefined)[] = [];
+  const executor: RunTaskDeps["startExecutor"] = (_kind, params) => {
+    models.push(params.model);
+    return {
+      events: (async function* (): AsyncGenerator<TaskEvent> {
+        yield { type: "init", sessionId: crypto.randomUUID() };
+        writeFileSync(join(params.cwd, "answer.txt"), "canary\n");
+        yield { type: "result", ok: true, text: "done", costUsd: 0 };
+      })(),
+      cancel: async () => {}, steer: async () => {}, answer: () => {}, sessionId: undefined,
+    };
+  };
+  try {
+    expect((await canaryTask(home, executor)).ok).toBe(true);
+    expect(models).toEqual(["custom/canary-model"]);
+  } finally {
+    settings.task.canaryModel = configured.canaryModel;
+    settings.task.defaultModel = configured.defaultModel;
+    rmSync(home, { recursive: true, force: true });
+  }
+});
 
 test("an approval stops the unattended canary without granting it", async () => {
   const home = mkdtempSync(join(tmpdir(), "canary-approval-"));

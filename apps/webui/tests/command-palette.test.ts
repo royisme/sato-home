@@ -33,12 +33,14 @@ const BOTS = [{ name: "tutor" }];
 const noop = () => {};
 
 describe("items", () => {
-  it("lists spaces, bots, the four pages and the two actions, and filters by label", () => {
+  it("lists spaces, bots, the five pages and the two actions, and filters by label", () => {
     const items = localItems("en", THREADS, BOTS, ACTIONS);
     expect(items.map((item) => item.section)).toEqual([
       "spaces",
       "spaces",
       "bots",
+      "pages",
+      "pages",
       "pages",
       "pages",
       "pages",
@@ -60,6 +62,8 @@ describe("items", () => {
       "space:thread:id:1",
       "space:chat",
       "bot:tutor",
+      "page:artifacts",
+      "page:bench",
       "page:routines",
       "page:memory",
       "page:skills",
@@ -124,7 +128,7 @@ describe("view", () => {
     expect(html).toContain('aria-modal="true"');
     expect(html).toContain('aria-label="Command palette"');
     expect(html).toContain('role="listbox"');
-    expect(html.match(/role="option"/g)?.length).toBe(9);
+    expect(html.match(/role="option"/g)?.length).toBe(11);
     expect(html.match(/aria-selected="true"/g)?.length).toBe(1);
     for (const word of ["Spaces", "Bots", "Pages", "Actions", "French", "tutor"]) expect(html).toContain(word);
   });

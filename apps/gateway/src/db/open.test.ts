@@ -19,9 +19,10 @@ const withTempDb = async (run: (path: string) => Promise<void>) => {
 test("migrations apply once and a second open is a no-op", async () => {
   await withTempDb(async (path) => {
     const first = await openDb(path);
-    expect((await first.database.get<{ user_version: number }>("PRAGMA user_version"))?.user_version).toBe(42);
+    expect((await first.database.get<{ user_version: number }>("PRAGMA user_version"))?.user_version).toBe(43);
     expect(await first.database.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'ha_%' ORDER BY name")).toEqual([
       { name: "ha_artifacts" },
+      { name: "ha_bench" },
       { name: "ha_dream" },
       { name: "ha_dream_spend" },
       { name: "ha_events" },
@@ -58,7 +59,7 @@ test("migrations apply once and a second open is a no-op", async () => {
     await first.close();
 
     const second = await openDb(path);
-    expect((await second.database.get<{ user_version: number }>("PRAGMA user_version"))?.user_version).toBe(42);
+    expect((await second.database.get<{ user_version: number }>("PRAGMA user_version"))?.user_version).toBe(43);
     await second.close();
   });
 });
@@ -81,7 +82,7 @@ test("migration 5 applies to a v4 database and keeps its rows", async () => {
     legacy.close();
 
     const db = await openDb(path);
-    expect((await db.database.get<{ user_version: number }>("PRAGMA user_version"))?.user_version).toBe(42);
+    expect((await db.database.get<{ user_version: number }>("PRAGMA user_version"))?.user_version).toBe(43);
     expect(await db.database.get("SELECT id, state FROM ha_tasks WHERE id = ?", "t-old")).toEqual({
       id: "t-old",
       state: "completed",
@@ -120,7 +121,7 @@ test("migration 7 keeps a v6 task row readable with executor 'claude' and its se
     legacy.close();
 
     const db = await openDb(path);
-    expect((await db.database.get<{ user_version: number }>("PRAGMA user_version"))?.user_version).toBe(42);
+    expect((await db.database.get<{ user_version: number }>("PRAGMA user_version"))?.user_version).toBe(43);
     // The old row keeps its session under the new name and records the backend it actually ran on.
     expect(await db.database.get("SELECT id, state, executor, session_id FROM ha_tasks WHERE id = ?", "t-v6")).toEqual({
       id: "t-v6",
@@ -150,7 +151,7 @@ test("migration 8 adds ha_reminders to a v7 database and keeps its rows", async 
     legacy.close();
 
     const db = await openDb(path);
-    expect((await db.database.get<{ user_version: number }>("PRAGMA user_version"))?.user_version).toBe(42);
+    expect((await db.database.get<{ user_version: number }>("PRAGMA user_version"))?.user_version).toBe(43);
     expect(await db.database.get("SELECT id, state FROM ha_tasks WHERE id = ?", "t-v7")).toEqual({
       id: "t-v7",
       state: "completed",
@@ -187,7 +188,7 @@ test("migration 9 adds the dream row and the dream spend table to a v8 database"
     legacy.close();
 
     const db = await openDb(path);
-    expect((await db.database.get<{ user_version: number }>("PRAGMA user_version"))?.user_version).toBe(42);
+    expect((await db.database.get<{ user_version: number }>("PRAGMA user_version"))?.user_version).toBe(43);
     expect(await db.database.get("SELECT id, status FROM ha_reminders WHERE id = ?", "rem-v8")).toEqual({
       id: "rem-v8",
       status: "pending",
@@ -219,7 +220,7 @@ test("a v1 ledger row survives the tts_characters to tts_bytes rename", async ()
     legacy.close();
 
     const db = await openDb(path);
-    expect((await db.database.get<{ user_version: number }>("PRAGMA user_version"))?.user_version).toBe(42);
+    expect((await db.database.get<{ user_version: number }>("PRAGMA user_version"))?.user_version).toBe(43);
     expect(await db.database.get("SELECT tts_bytes FROM ha_voice_ledger WHERE day = ?", "2026-11-04")).toEqual({
       tts_bytes: 42,
     });
@@ -322,7 +323,7 @@ test("migration 16 preserves a v14 reminder as once and adds recurrence columns"
       .run("rem-v14", "call mom", Date.UTC(2026, 10, 6, 14), Date.UTC(2026, 10, 5, 14));
     legacy.close();
     const db = await openDb(path);
-    expect(await db.database.get("PRAGMA user_version")).toEqual({ user_version: 42 });
+    expect(await db.database.get("PRAGMA user_version")).toEqual({ user_version: 43 });
     expect(await db.database.get("SELECT * FROM ha_reminders WHERE id = ?", "rem-v14")).toEqual({
       id: "rem-v14", text: "call mom", due_at: Date.UTC(2026, 10, 6, 14),
       created_at: Date.UTC(2026, 10, 5, 14), status: "pending", fired_at: null,
@@ -348,7 +349,7 @@ test("migration 18 adds the quota wait columns to a v16 task", async () => {
     legacy.close();
 
     const db = await openDb(path);
-    expect(await db.database.get("PRAGMA user_version")).toEqual({ user_version: 42 });
+    expect(await db.database.get("PRAGMA user_version")).toEqual({ user_version: 43 });
     // The wait columns default to "not parked" and "never waited".
     expect(
       await db.database.get("SELECT resume_at, quota_waits FROM ha_tasks WHERE id = 't-v16'"),
@@ -391,7 +392,7 @@ test("migration 15 upgrades a v14 task with goal defaults and keeps its data", a
     legacy.close();
 
     const db = await openDb(path);
-    expect(await db.database.get("PRAGMA user_version")).toEqual({ user_version: 42 });
+    expect(await db.database.get("PRAGMA user_version")).toEqual({ user_version: 43 });
     expect(await db.database.get(
       "SELECT objective, state, goal_rounds_max, goal_round, goal_failure_digest FROM ha_tasks WHERE id = 't-v14'",
     )).toEqual({
@@ -448,7 +449,7 @@ test("migration 20 adds a nullable title to ha_tasks and keeps a v19 task's data
     legacy.close();
 
     const db = await openDb(path);
-    expect(await db.database.get("PRAGMA user_version")).toEqual({ user_version: 42 });
+    expect(await db.database.get("PRAGMA user_version")).toEqual({ user_version: 43 });
     expect(await db.database.get("SELECT objective, title FROM ha_tasks WHERE id = 't-v19'")).toEqual({
       objective: "keep this objective",
       title: null,
@@ -470,7 +471,7 @@ test("migration 22 adds the one-row ha_wake table to a v21 database", async () =
     legacy.close();
 
     const db = await openDb(path);
-    expect(await db.database.get("PRAGMA user_version")).toEqual({ user_version: 42 });
+    expect(await db.database.get("PRAGMA user_version")).toEqual({ user_version: 43 });
     await db.database.run("INSERT INTO ha_wake (id, last_wake_at) VALUES (1, 5)");
     expect(await db.database.get("SELECT last_wake_at FROM ha_wake")).toEqual({ last_wake_at: 5 });
     await expect(db.database.run("INSERT INTO ha_wake (id, last_wake_at) VALUES (2, 6)")).rejects.toThrow();
@@ -492,7 +493,7 @@ test("migration 26 adds conv to ha_reminders, null until a reminder names a conv
     legacy.close();
 
     const db = await openDb(path);
-    expect(await db.database.get("PRAGMA user_version")).toEqual({ user_version: 42 });
+    expect(await db.database.get("PRAGMA user_version")).toEqual({ user_version: 43 });
     // The old row keeps its data and names no conversation until the tool writes one.
     expect(await db.database.get("SELECT text, repeat, conv FROM ha_reminders")).toEqual({
       text: "call mom", repeat: "daily", conv: null,
@@ -518,7 +519,7 @@ test("migration 27 creates ha_idle keyed by conversation (k-idle-1)", async () =
     legacy.close();
 
     const db = await openDb(path);
-    expect(await db.database.get("PRAGMA user_version")).toEqual({ user_version: 42 });
+    expect(await db.database.get("PRAGMA user_version")).toEqual({ user_version: 43 });
     const columns = await db.database.all<{ name: string; type: string; notnull: number; pk: number }>(
       "PRAGMA table_info(ha_idle)",
     );
@@ -548,7 +549,7 @@ test("migration 28 creates ha_tg_sent keyed by message_id (k-tgreplyto-1)", asyn
     legacy.close();
 
     const db = await openDb(path);
-    expect(await db.database.get("PRAGMA user_version")).toEqual({ user_version: 42 });
+    expect(await db.database.get("PRAGMA user_version")).toEqual({ user_version: 43 });
     const columns = await db.database.all<{ name: string; type: string; notnull: number; pk: number }>(
       "PRAGMA table_info(ha_tg_sent)",
     );
@@ -577,7 +578,7 @@ test("migration 29 creates ha_held_commands keyed by conv (k-heldcmd-1)", async 
     legacy.close();
 
     const db = await openDb(path);
-    expect(await db.database.get("PRAGMA user_version")).toEqual({ user_version: 42 });
+    expect(await db.database.get("PRAGMA user_version")).toEqual({ user_version: 43 });
     const columns = await db.database.all<{ name: string; type: string; notnull: number; pk: number }>(
       "PRAGMA table_info(ha_held_commands)",
     );
@@ -613,7 +614,7 @@ test("migration 30 adds next_at, set_in and note to ha_wake (k-wakenext-1)", asy
     legacy.close();
 
     const db = await openDb(path);
-    expect(await db.database.get("PRAGMA user_version")).toEqual({ user_version: 42 });
+    expect(await db.database.get("PRAGMA user_version")).toEqual({ user_version: 43 });
     const columns = await db.database.all<{ name: string; type: string; notnull: number; pk: number }>(
       "PRAGMA table_info(ha_wake)",
     );
@@ -643,7 +644,7 @@ test("migration 31 creates ha_threads with no channel column and keeps a v30 dat
     legacy.close();
 
     const db = await openDb(path);
-    expect(await db.database.get("PRAGMA user_version")).toEqual({ user_version: 42 });
+    expect(await db.database.get("PRAGMA user_version")).toEqual({ user_version: 43 });
     expect(await db.database.all("PRAGMA table_info(ha_threads)")).toEqual([
       { cid: 0, name: "id", type: "INTEGER", notnull: 0, dflt_value: null, pk: 1 },
       { cid: 1, name: "name", type: "TEXT", notnull: 1, dflt_value: null, pk: 0 },
@@ -666,7 +667,7 @@ test("migration 32 creates ha_thread_topics beside an unchanged ha_threads and k
     legacy.close();
 
     const db = await openDb(path);
-    expect(await db.database.get("PRAGMA user_version")).toEqual({ user_version: 42 });
+    expect(await db.database.get("PRAGMA user_version")).toEqual({ user_version: 43 });
     expect(await db.database.all("PRAGMA table_info(ha_thread_topics)")).toEqual([
       { cid: 0, name: "thread_id", type: "INTEGER", notnull: 0, dflt_value: null, pk: 1 },
       { cid: 1, name: "topic", type: "INTEGER", notnull: 1, dflt_value: null, pk: 0 },
@@ -714,7 +715,7 @@ test("migration 35 moves every thread conversation and a note's to from thread:<
     legacy.close();
 
     const db = await openDb(path);
-    expect(await db.database.get("PRAGMA user_version")).toEqual({ user_version: 42 });
+    expect(await db.database.get("PRAGMA user_version")).toEqual({ user_version: 43 });
     await db.close();
     const after = new Database(path);
     const moved = read(after);
@@ -790,7 +791,7 @@ test("migration 37 adds plan columns with legacy defaults and binds one origin c
     legacy.close();
 
     const db = await openDb(path);
-    expect(await db.database.get("PRAGMA user_version")).toEqual({ user_version: 42 });
+    expect(await db.database.get("PRAGMA user_version")).toEqual({ user_version: 43 });
     expect(await db.database.all(
       "SELECT id, conv, plan_revision, reason, source_seq, origin_call FROM ha_reminders ORDER BY id",
     )).toEqual([
@@ -831,7 +832,7 @@ test("migration 38 creates ha_wake_agenda and ha_proposals and enforces proposal
     legacy.close();
 
     const db = await openDb(path);
-    expect(await db.database.get("PRAGMA user_version")).toEqual({ user_version: 42 });
+    expect(await db.database.get("PRAGMA user_version")).toEqual({ user_version: 43 });
     await db.database.run(
       "INSERT INTO ha_wake_agenda (slot, due_at, note, set_in, created_at) VALUES ('ci', 500, 'check build', 1, 100)",
     );
@@ -859,7 +860,7 @@ test("migration 41 creates the FTS5 search index whose triggers follow inserts, 
     legacy.close();
 
     const db = await openDb(path);
-    expect(await db.database.get("PRAGMA user_version")).toEqual({ user_version: 42 });
+    expect(await db.database.get("PRAGMA user_version")).toEqual({ user_version: 43 });
     const insert = "INSERT INTO ha_search_doc (source, path, line, scope, at, text, terms) VALUES ('file', 'home/memory/a.md', 1, 'shared', 1, ?, ?)";
     await db.database.run(insert, "学习法语", "学习 法语");
     const match = (term: string) => db.database.all<{ text: string }>(
@@ -895,7 +896,7 @@ test("migration 42 adds active_ms and active_since to a v41 task and keeps its d
     legacy.close();
 
     const db = await openDb(path);
-    expect(await db.database.get("PRAGMA user_version")).toEqual({ user_version: 42 });
+    expect(await db.database.get("PRAGMA user_version")).toEqual({ user_version: 43 });
     expect(await db.database.get("SELECT state, revision, timeout_at, active_ms, active_since FROM ha_tasks WHERE id = 't-41'"))
       .toEqual({ state: "running", revision: 3, timeout_at: 5000, active_ms: 0, active_since: null });
     const columns = await db.database.all<{ name: string; notnull: number; dflt_value: string | null }>(

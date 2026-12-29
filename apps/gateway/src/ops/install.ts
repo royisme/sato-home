@@ -23,8 +23,8 @@ const REPO_ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const PRE_SWITCH_ALLOWED = new Set(["apps/webui/dist", OLD_LAUNCHD_LABEL]);
 /** The name of a failed doctor line (`failed <name> — <reason>`); it must not match an `ok` or `unknown` line. */
 const FAILED_LINE = /^failed (.+?) — /;
-/** What a staged index.html must hold: the gateway's token slot and the `/chat/` asset base. */
-const STAGED_MARKERS = ["__TOKEN__", "/chat/assets/"];
+/** What a staged index.html must hold: the gateway's token slot and the `/webui/` asset base. */
+const STAGED_MARKERS = ["__TOKEN__", "/webui/assets/"];
 
 export type InstallRunner = (argv: string[]) => Promise<RunnerResult>;
 

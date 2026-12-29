@@ -206,7 +206,8 @@ test("streaming reads the pick once per turn and follows sttOrder for both picks
 });
 
 test.each([undefined, ""])("without an ElevenLabs key (%s), both picks open Gemini Live alone", (key) => {
-  for (const pick of STT_MODELS) {
+  // The two cloud picks; cohere-local always keeps Gemini in reserve (local-voice.test.ts).
+  for (const pick of STT_MODELS.slice(0, 2)) {
     const socket = new ClosedSocket();
     const turn = sttFactory("gemini-test-key", key, () => pick, {
       openGeminiSocket: () => socket,

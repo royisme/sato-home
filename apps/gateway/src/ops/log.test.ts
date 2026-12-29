@@ -25,7 +25,7 @@ const ndjson = (home: string, day: string) =>
 test("a stage line lands in the day's ndjson with its scope, level and origin", async () => {
   const home = temporaryHome();
   const now = new Date(2026, 10, 7, 9, 30);
-  await startGatewayLog({ home, pid: 4242, now: () => now, head: async () => "abc1234", envValues: [] });
+  await startGatewayLog({ home, pid: 4242, now: () => now, head: async () => "abc1234", envValues: () => [] });
   const stage = createStageLog("agent/memory.ts");
   const printed: string[] = [];
   const spy = spyOn(console, "log").mockImplementation((line: string) => { printed.push(line); });
@@ -50,7 +50,7 @@ test("a stage line lands in the day's ndjson with its scope, level and origin", 
 
 test("a scope outside the mirrored ones mirrors nothing, and still prints", async () => {
   const home = temporaryHome();
-  await startGatewayLog({ home, pid: 4245, now: () => new Date(2026, 10, 7, 9, 30), envValues: [] });
+  await startGatewayLog({ home, pid: 4245, now: () => new Date(2026, 10, 7, 9, 30), envValues: () => [] });
   const stage = createStageLog("voice/voice-loop.ts");
   const printed: string[] = [];
   const spy = spyOn(console, "log").mockImplementation((line: string) => { printed.push(line); });
@@ -65,7 +65,7 @@ test("a scope outside the mirrored ones mirrors nothing, and still prints", asyn
 test("coordinator, controller and channels lines mirror: first path segment the scope, the rest the origin", async () => {
   const home = temporaryHome();
   const now = new Date(2026, 10, 7, 9, 30);
-  await startGatewayLog({ home, pid: 4248, now: () => now, envValues: [] });
+  await startGatewayLog({ home, pid: 4248, now: () => now, envValues: () => [] });
   const spy = spyOn(console, "log").mockImplementation(() => {});
   createStageLog("coordinator/delivery.ts")("delivered", { row: 1, outcome: "spoke" });
   createStageLog("controller/turn.ts")("controller_round", { conv: "c-1", seq: 3, round: 1 });
@@ -83,7 +83,7 @@ test("a secret in the fields is scrubbed before the write, and the task id survi
   const now = new Date(2026, 10, 7, 9, 30);
   const log = await startGatewayLog({
     home, pid: 4243, now: () => now,
-    envValues: ["env-secret-value-42"],
+    envValues: () => ["env-secret-value-42"],
   });
   log.stage("reach", "telegram-channel.ts", "telegram_files_failed", {
     task: "t-9",
@@ -100,13 +100,33 @@ test("a self_restart line keeps its git SHAs, and one an env value carries still
   const home = temporaryHome();
   const from = "0123456789abcdef0123456789abcdef01234567";
   const to = "47e1a028e61202f76d899fd103e82a98ba9bc09b";
-  const log = await startGatewayLog({ home, pid: 4247, now: () => new Date(2026, 10, 7, 9, 30), envValues: [from] });
+  const log = await startGatewayLog({ home, pid: 4247, now: () => new Date(2026, 10, 7, 9, 30), envValues: () => [from] });
   log.stage("ops", "self-restart.ts", "self_restart", { from, to });
   const [entry] = ndjson(home, "2026-11-07");
   // The from SHA is an environment value here, so it is scrubbed like any other; the to SHA
   // names the new build and survives the scrub, so a post-mortem can name it (s-verify-1).
   expect(entry!.fields.from).toBe("[secret]");
   expect(entry!.fields.to).toBe(to);
+});
+
+test("a value added after start is scrubbed on the next line, and an unreadable list drops the line", async () => {
+  const home = temporaryHome();
+  const now = new Date(2026, 10, 7, 9, 30);
+  const values = ["first-fixture-value"];
+  let unreadable = false;
+  const log = await startGatewayLog({ home, pid: 4250, now: () => now, envValues: () => {
+    if (unreadable) throw new Error("the list cannot be read");
+    return values;
+  } });
+  log.stage("reach", "telegram.ts", "first", { reason: "first-fixture-value" });
+  values.push("second-fixture-value");
+  log.stage("reach", "telegram.ts", "second", { reason: "second-fixture-value" });
+  unreadable = true;
+  log.stage("reach", "telegram.ts", "third", { reason: "must never be written unscrubbed" });
+  expect(ndjson(home, "2026-11-07").map((line) => [line.fields.stage, line.fields.reason])).toEqual([
+    ["first", "[secret]"],
+    ["second", "[secret]"],
+  ]);
 });
 
 test("a leftover running file is reported once and then removed", async () => {
@@ -142,7 +162,7 @@ test("both leftover run files are removed, but only the running one counts", () 
 
 test("an orderly exit removes the run file", async () => {
   const home = temporaryHome();
-  const log = await startGatewayLog({ home, pid: 4244, now: () => new Date(0), head: async () => "abc1234", envValues: [] });
+  const log = await startGatewayLog({ home, pid: 4244, now: () => new Date(0), head: async () => "abc1234", envValues: () => [] });
   expect(JSON.parse(readFileSync(join(home, "run-4244.json"), "utf8"))).toEqual({
     startedAt: 0,
     head: "abc1234",

@@ -29,8 +29,8 @@ Database
 
 Secrets
 - D6. K12 holds in code: no key reaches a log, a prompt record, a test or a commit. A tracked file names no real home path, email or key, because the repository is to become public. [tool: `scripts/check-public.ts` for tracked files] [review]
-- D7. Scrub before write: text written to any file under the home passes `scrubSecrets(text, envSecretValues(...))` first, because those files are read back into prompts and logs. `ops/prompt-record.ts:21-22`, `ops/log.ts:180` [review]
-- D8. Never scrub a value the host made and later reads as a name: compute a hash, an id or a file name after scrubbing and write it outside the scrubbed text. The "long key-like run" pattern (`agent/memory.ts:92`) removes any 32-character hex. `ops/prompt-record.ts:39` (hash), `ops/log.ts:169-181` (task id), `ops/log.ts:54-57` (git SHA) [review]
+- D7. Scrub before write: text written to any file under the home passes `scrubSecrets(text, envSecretValues(...))` first, because those files are read back into prompts and logs. `ops/prompt-record.ts:21-22`, `ops/log.ts:177-181` [review]
+- D8. Never scrub a value the host made and later reads as a name: compute a hash, an id or a file name after scrubbing and write it outside the scrubbed text, because a long random run, or a long run after a word such as key, is removed (`agent/memory.ts:106-115`) while a hash, an id and a file name stay. `ops/prompt-record.ts:39` (hash), `ops/log.ts:168-171` (task id) [review]
 - D9. A scrubber or scanner change has two tests, a secret that must go and an ordinary value that must stay, because a scrubber fails both ways: a leak, or a broken name (D8). [review]
 - D10. A file that can hold owner text is created with mode `0o600` in a `0o700` directory; replace a whole file with `writeAtomic`, so a crash never leaves half a file. `ops/prompt-record.ts:25-30`, `config/store.ts:25` [review]
 

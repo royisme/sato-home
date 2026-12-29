@@ -1,14 +1,13 @@
 // The daily canary, a short caller of the executor fixture (s-verify-2): the fixture holds the
 // scratch repo, the sqlite, the bridges, the controller, the harness and the launch; this file
-// only names the canary's repo, objective and check. Callers: ops/canary.ts (the report), the
-// verifier's canary case (verify/live.ts) and ops/canary.test.ts.
+// only names the canary's repo, model, objective and check. Callers: ops/canary.ts (the report),
+// the verifier's canary case (verify/live.ts) and ops/canary.test.ts.
 
 import type { RunTaskDeps } from "../agent/run-task";
-import { DISTRIBUTION } from "../config/distribution";
+import { persisted } from "../config";
+import { liveConfig } from "../config/store";
 import { runFixtureTask } from "../verify/fixture";
 
-/** The canary's model: the distribution's own (k-public-seam-1), a route priced at zero USD in the private build. */
-export const CANARY_MODEL = DISTRIBUTION.canaryModel;
 export type CanaryOutcome = { ok: boolean; reason: string };
 
 const CANARY_TEST = [
@@ -25,10 +24,12 @@ export async function canaryTask(
   home: string,
   startExecutor?: RunTaskDeps["startExecutor"],
 ): Promise<CanaryOutcome> {
+  const settings = (liveConfig.current ?? persisted).task;
   const result = await runFixtureTask({
     home,
     projectId: "canary",
-    model: CANARY_MODEL,
+    // `task.canaryModel` when the owner set one (D3), else the task layer's default model.
+    model: settings.canaryModel ?? settings.defaultModel,
     // Only write: a model that chooses to run the test itself (host_exec) raised a card and failed the
     // canary (2026-11-10, MiniMax-M3); the host runs the check.
     tools: "write",

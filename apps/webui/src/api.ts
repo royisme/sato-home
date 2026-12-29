@@ -1,4 +1,4 @@
-// The page's reads and writes of the agent's threads (k-pageview-1): `fetch` on the page's own
+// Reads and writes of the agent's threads from the web page at `/webui/` (k-pageview-1): `fetch` on the page's own
 // origin against the routes of `apps/gateway/src/channels/page/conversations.ts`. Every URL carries
 // the page token from `window.__HA_TOKEN__`, as the voice page's socket does. A non-2xx
 // answer rejects with the server's one-line reason; a network failure rejects with its own message.

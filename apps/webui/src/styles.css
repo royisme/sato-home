@@ -7,6 +7,9 @@
 @import "./settings/shell.css";
 @import "./conversation/conversation.css";
 @import "./app.css";
+@import "./artifacts/artifacts.css";
+@import "./bench/bench.css";
+@import "./bench/bench-table.css";
 @import "./room-controls.css";
 @import "./avatar/avatar.css";
 @import "./genui/genui.css";

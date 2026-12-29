@@ -206,16 +206,23 @@ test("a block and a model a setting uses stay: users lists the settings, the age
   // A copy: the parsed defaults share their objects with the schema's defaults, which other tests read.
   const config = structuredClone(defaultConfig());
   config.task.defaultModel = "custom/m2";
-  // The mouth and vision on the magpie block, whatever the distribution's defaults are (k-public-export-1).
+  // The mouth, canary and vision on the magpie block, whatever the distribution's defaults are (k-public-export-1).
+  config.task.canaryModel = "magpie/minimax-cn/MiniMax-M3";
   config.controller.mouth = { provider: "magpie", model: "minimax-cn/MiniMax-M3.1-Flash", thinking: "low", enabled: true };
   config.roles.vision.model = "magpie/minimax-cn/MiniMax-M3";
+  // Unset, task.canaryModel names no model; set, the store counts it as a user of its model.
+  const unset = structuredClone(config);
+  delete unset.task.canaryModel;
+  const plain = fixture(baseFile(), unset);
+  expect(plain.store.users("magpie")).toEqual(["controller.mouth", "roles.vision.model"]);
+  expect(plain.store.users("magpie", "minimax-cn/MiniMax-M3")).toEqual(["roles.vision.model"]);
   for (const by of ["owner", "agent"] as By[]) {
     const f = fixture(baseFile(), config);
     expect(f.store.users("custom")).toEqual(["task.defaultModel"]);
     expect(f.store.users("custom", "m2")).toEqual(["task.defaultModel"]);
     expect(f.store.users("custom", "m1")).toEqual([]);
-    expect(f.store.users("magpie")).toEqual(["controller.mouth", "roles.vision.model"]);
-    expect(f.store.users("magpie", "minimax-cn/MiniMax-M3")).toEqual(["roles.vision.model"]);
+    expect(f.store.users("magpie")).toEqual(["controller.mouth", "task.canaryModel", "roles.vision.model"]);
+    expect(f.store.users("magpie", "minimax-cn/MiniMax-M3")).toEqual(["task.canaryModel", "roles.vision.model"]);
     const before = f.bytes();
     expect(await f.store.remove("custom", f.version(), by)).toMatchObject({ ok: false, kind: "in use", reason: "in use by task.defaultModel" });
     expect(await f.store.save(customInput({ models: [{ id: "m1" }] }), f.version(), by)).toMatchObject({ ok: false, kind: "in use", reason: "in use by task.defaultModel" });

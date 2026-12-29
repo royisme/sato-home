@@ -13,6 +13,7 @@ import { closeSync, existsSync, lstatSync, openSync, readdirSync, readSync, real
 import { basename, isAbsolute, join, relative, sep } from "node:path";
 import type { SqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite";
 import { scrubSecrets } from "../../agent/memory";
+import { isSecretPath } from "../../agent/deliverables";
 import { personaDirOf } from "../../agent/layout";
 import { readThread } from "../../agent/persona";
 import type { PageConv } from "./page-files";
@@ -45,14 +46,6 @@ const json = (body: unknown): Response => Response.json(body, { headers: NO_STOR
 
 /** Whether a path is this module's, so the gateway puts it behind the page's checks. */
 export const isWorkspacePath = (pathname: string): boolean => pathname.startsWith(PREFIX);
-
-/** Names whose content is a key or a credential by convention; their files are never shown. */
-export function isSecretName(name: string): boolean {
-  const lower = name.toLowerCase();
-  return lower === ".env" || lower.startsWith(".env.") || lower.endsWith(".pem") || lower.endsWith(".key")
-    || lower === "id_rsa" || lower === "id_ed25519" || lower.startsWith("credentials") || lower.startsWith("secrets")
-    || lower === "keys.json";
-}
 
 /**
  * The space's work directory, as `workDirOf` (agent/layout.ts) names it, without making it: a read must not
@@ -114,8 +107,8 @@ function readFile(realRoot: string, raw: string, envValues: readonly string[]): 
   if (raw === "") return plain("path required", 400);
   const resolved = resolveRel(realRoot, raw);
   if ("refused" in resolved) return resolved.refused;
+  if (isSecretPath(raw) || isSecretPath(resolved.rel)) return plain("this file may hold a secret and is not shown", 403);
   const name = basename(resolved.real);
-  if (isSecretName(basename(raw)) || isSecretName(name)) return plain("this file may hold a secret and is not shown", 403);
   const stat = statSync(resolved.real);
   if (!stat.isFile()) return plain("not a regular file", 400);
   const size = Math.min(stat.size, READ_MAX);

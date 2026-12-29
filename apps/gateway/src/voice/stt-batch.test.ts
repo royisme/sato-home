@@ -207,7 +207,8 @@ test("a Gemini 200 whose body fails with no ElevenLabs key rejects instead of dr
 });
 
 test("batch reads the pick once per recording and follows sttOrder for both picks", async () => {
-  const picks = [...STT_MODELS];
+  // The two cloud picks; cohere-local's order is pinned in local-voice.test.ts.
+  const picks = STT_MODELS.slice(0, 2);
   const { calls, fetchImpl } = recorder(async (call, index) =>
     index === 0 ? new Response("overloaded", { status: 500 })
       : call.url === ENDPOINT ? geminiText("ok") : Response.json({ text: "ok" }),

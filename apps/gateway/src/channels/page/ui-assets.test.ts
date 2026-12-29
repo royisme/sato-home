@@ -1,6 +1,5 @@
-// The chat app's built files (k-webuiserve-1, r-webdrop-1): the gateway serves `apps/webui/dist` at `/chat/`, keeps its
-// assets inside their directory, and serves the built-in `src/channels/page/page.html` at `/` whether or not the chat
-// app is built. These tests hand it a fixture directory so they do not depend on whether `webui:build` has run.
+// The gateway serves the built web page at `/webui/`, keeps its assets inside their directory, and serves the
+// voice debug page at `/voice/`. These tests use a build fixture and a missing directory.
 import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -39,7 +38,7 @@ const fixture = () => {
   writeFileSync(
     join(root, "index.html"),
     '<!doctype html><div id="root"></div><script>window.__HA_TOKEN__="__TOKEN__"</script>' +
-      '<script type="module" src="/chat/assets/app.js"></script>',
+      '<script type="module" src="/webui/assets/app.js"></script>',
   );
   writeFileSync(join(root, "assets", "app.js"), "console.log('ui');\n");
   writeFileSync(join(root, "secret.txt"), "nope");
@@ -63,22 +62,22 @@ test("the built chat page is served with the token, and its assets with a conten
   const gateway = serve(root);
   try {
     const base = `http://127.0.0.1:${gateway.port}`;
-    const page = await fetch(`${base}/chat/`);
+    const page = await fetch(`${base}/webui/`);
     expect(page.status).toBe(200);
     expect(page.headers.get("content-type")).toBe("text/html; charset=utf-8");
     const html = await page.text();
     expect(html).toContain('<script>window.__HA_TOKEN__="');
     expect(html).not.toContain("__TOKEN__");
-    expect(html).toContain('src="/chat/assets/app.js"');
+    expect(html).toContain('src="/webui/assets/app.js"');
 
-    const asset = await fetch(`${base}/chat/assets/app.js`);
+    const asset = await fetch(`${base}/webui/assets/app.js`);
     expect(asset.status).toBe(200);
     expect(asset.headers.get("content-type")).toBe("text/javascript; charset=utf-8");
     expect(await asset.text()).toBe("console.log('ui');\n");
 
     // A file that exists but is outside `assets/` is not part of the bundle, and the root has no asset route.
-    expect((await fetch(`${base}/chat/secret.txt`)).status).toBe(404);
-    expect((await fetch(`${base}/chat/assets/missing.js`)).status).toBe(404);
+    expect((await fetch(`${base}/webui/secret.txt`)).status).toBe(404);
+    expect((await fetch(`${base}/webui/assets/missing.js`)).status).toBe(404);
     expect((await fetch(`${base}/assets/app.js`)).status).toBe(404);
   } finally {
     gateway.stop();
@@ -91,9 +90,10 @@ test("an asset path cannot leave the assets directory", async () => {
   const gateway = serve(root);
   try {
     const base = `http://127.0.0.1:${gateway.port}`;
-    // The client normalises a literal `..`, so the encoded form is what reaches the server.
+    // A browser may normalise the first path before sending it. The encoded slash in the second reaches the asset reader.
     expect((await fetch(`${base}/chat/assets/%2e%2e/secret.txt`)).status).toBe(404);
     expect((await fetch(`${base}/chat/assets/%2e%2e%2fsecret.txt`)).status).toBe(404);
+    expect((await fetch(`${base}/webui/assets/%2e%2e%2fsecret.txt`)).status).toBe(404);
 
     const assets = join(root, "assets");
     expect(readUiAsset(assets, "/assets/app.js")).not.toBeNull();
@@ -109,19 +109,19 @@ test("an asset path cannot leave the assets directory", async () => {
   }
 });
 
-test("without a built chat app the built-in page.html is still served at /", async () => {
+test("without a built web page the voice debug page is still served at /voice/", async () => {
   const root = mkdtempSync(join(tmpdir(), "ha-ui-"));
   const gateway = serve(join(root, "not-built"));
   try {
     const base = `http://127.0.0.1:${gateway.port}`;
-    const page = await fetch(`${base}/`, { redirect: "manual" });
+    const page = await fetch(`${base}/voice/`, { redirect: "manual" });
     expect(page.status).toBe(200);
     const html = await page.text();
     // page.html finds the token with `const TOKEN = "..."`; the chat app uses window.__HA_TOKEN__.
     expect(html).toMatch(/const TOKEN = "[0-9a-f-]{36}"/);
     expect((await fetch(`${base}/worklet.js`)).headers.get("content-type")).toBe("application/javascript");
     expect((await fetch(`${base}/assets/app.js`)).status).toBe(404);
-    expect((await fetch(`${base}/chat/`)).status).toBe(404);
+    expect((await fetch(`${base}/webui/`)).status).toBe(404);
   } finally {
     gateway.stop();
     rmSync(root, { recursive: true, force: true });

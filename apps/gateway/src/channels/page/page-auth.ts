@@ -126,11 +126,14 @@ function splitHost(host: string): [string, number | undefined] {
   return [trimmed.slice(0, colon), Number(portText)];
 }
 
+/** The web page is the default destination after sign-in. */
+const DEFAULT_NEXT_PATH = "/webui/";
+
 /** Allows only clean same-origin relative paths; rejects `//`, `\`, control chars and encoded tab/newline tricks. */
 function safeNextPath(raw: string | null | undefined): string {
-  if (raw === undefined || raw === null || raw === "") return "/chat/";
-  if (!raw.startsWith("/") || raw.startsWith("//") || raw.includes("\\")) return "/chat/";
-  if (/[\u0000-\u001f\u007f]/.test(raw) || /%(?:09|0a|0d|2f|5c)/i.test(raw)) return "/chat/";
+  if (raw === undefined || raw === null || raw === "") return DEFAULT_NEXT_PATH;
+  if (!raw.startsWith("/") || raw.startsWith("//") || raw.includes("\\")) return DEFAULT_NEXT_PATH;
+  if (/[\u0000-\u001f\u007f]/.test(raw) || /%(?:09|0a|0d|2f|5c)/i.test(raw)) return DEFAULT_NEXT_PATH;
   return raw;
 }
 
@@ -315,7 +318,7 @@ export function createPageAuth(doorToken: string, config?: WebAuthConfig): PageA
         const code = url.searchParams.get("code") ?? "";
         const magic = magicCodes.get(code);
         if (magic === undefined || magic.expiresAt <= at) {
-          return new Response(loginHtml("/chat/", "This sign-in link has expired or was already used.", password() !== undefined), {
+          return new Response(loginHtml(DEFAULT_NEXT_PATH, "This sign-in link has expired or was already used.", password() !== undefined), {
             status: 403,
             headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
           });

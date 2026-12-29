@@ -178,6 +178,7 @@ export function startVoiceLoop(options: VoiceLoopOptions): VoiceLoop {
     ...(options.questions === undefined ? {} : { questions: options.questions }),
     ...(options.taskStream === undefined ? {} : { taskStream: options.taskStream }),
     ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
+    ...(options.artifacts === undefined ? {} : { artifacts: options.artifacts }),
     ...(options.workdesk === undefined ? {} : { workdesk: options.workdesk }),
     ...(options.models === undefined ? {} : { models: options.models }),
     ...(options.webAuth === undefined ? {} : { webAuth: options.webAuth }),

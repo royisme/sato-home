@@ -1491,3 +1491,125 @@ test("a long brain turn clears older large tool results before later rounds, sen
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("the controller_round line names the model, its output tokens and the response's own time, not the reader's wait (k-roundspeed-1)", async () => {
+  // A scripted response of five pieces, 20 ms apart, with a `done` message timestamped at its end so pi-ai's
+  // AssistantMessageEventStream times it (`pi-ai/dist/utils/event-stream.js:88-118`). A reader that waits 200 ms before
+  // taking each piece stretches the turn past a second, while the response's own clock stops near 100 ms at `done`.
+  const faux = fauxProvider();
+  const registry = createModels();
+  registry.setProvider(faux.provider);
+  const model = faux.getModel();
+  const pieces = ["alpha", "beta", "gamma", "delta", "epsilon"];
+  const text = pieces.join("");
+  const streamed: string[] = [];
+  const stages: Record<string, unknown>[] = [];
+  const home = promptHome();
+  const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+  try {
+    const controller = createController({
+      context: { label: (conv: string) => conv,
+        journal: { history: async () => [], others: async () => [], since: async () => [] },
+        system: () => "SYSTEM", threads: () => [], tasksLine: async () => undefined, deferredLine: async () => undefined, timeZone: "UTC", now: () => 0,
+      },
+      tools: { forTurn: async () => ({ offered: () => [], run: async () => ({ content: [], isError: false }) }) },
+      journal: { add: async () => 1 },
+      controller: () => ({ provider: model.provider, model: model.id, thinking: "off" }),
+      models: {
+        getModel: () => model,
+        streamSimple: () => {
+          const stream = createAssistantMessageEventStream();
+          const partial = fauxAssistantMessage(text);
+          void (async () => {
+            stream.push({ type: "start", partial: { ...partial, content: [] } });
+            for (const piece of pieces) {
+              await wait(20);
+              stream.push({ type: "text_delta", contentIndex: 0, delta: piece, partial });
+            }
+            stream.push({
+              type: "done",
+              reason: "stop",
+              message: {
+                ...fauxAssistantMessage(text, { timestamp: Date.now() }),
+                api: model.api,
+                provider: model.provider,
+                model: model.id,
+                usage: { input: 0, output: 17, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+              },
+            });
+          })();
+          return stream;
+        },
+      },
+      promptDir: home,
+      now: () => 0,
+      onStage: (stage, fields) => { if (stage === "controller_round") stages.push(fields ?? {}); },
+    });
+    const start = performance.now();
+    for await (const delta of controller.talk({ conv: "telegram", seq: 8, text: "hi", signal: new AbortController().signal })) {
+      streamed.push(delta);
+      await wait(200);
+    }
+    const readerMs = performance.now() - start;
+    expect(streamed.join("")).toBe(text);
+    expect(stages).toHaveLength(1);
+    const round = stages[0]!;
+    expect(round.model).toBe(`${model.provider}/${model.id}`);
+    expect(round.output_tokens).toBe(17);
+    const durationMs = round.duration_ms;
+    expect(typeof durationMs).toBe("number");
+    expect(Number(durationMs)).toBeGreaterThanOrEqual(80);
+    expect(Number(durationMs)).toBeLessThan(600);
+    expect(readerMs).toBeGreaterThanOrEqual(1000);
+    expect(Number(durationMs)).toBeLessThan(readerMs / 2);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("a controller_round line leaves out duration_ms when pi-ai gives the message none (k-roundspeed-1)", async () => {
+  const faux = fauxProvider();
+  const registry = createModels();
+  registry.setProvider(faux.provider);
+  const model = faux.getModel();
+  const stages: Record<string, unknown>[] = [];
+  const home = promptHome();
+  try {
+    const controller = createController({
+      context: { label: (conv: string) => conv,
+        journal: { history: async () => [], others: async () => [], since: async () => [] },
+        system: () => "SYSTEM", threads: () => [], tasksLine: async () => undefined, deferredLine: async () => undefined, timeZone: "UTC", now: () => 0,
+      },
+      tools: { forTurn: async () => ({ offered: () => [], run: async () => ({ content: [], isError: false }) }) },
+      journal: { add: async () => 1 },
+      controller: () => ({ provider: model.provider, model: model.id, thinking: "off" }),
+      models: {
+        getModel: () => model,
+        streamSimple: () => {
+          const stream = createAssistantMessageEventStream();
+          // A timestamp older than the stream leaves the message untimed (`pi-ai/dist/utils/event-stream.js:115`).
+          const message = {
+            ...fauxAssistantMessage("done", { timestamp: 0 }),
+            api: model.api,
+            provider: model.provider,
+            model: model.id,
+            usage: { input: 0, output: 4, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+          };
+          stream.push({ type: "start", partial: { ...message, content: [] } });
+          stream.push({ type: "text_delta", contentIndex: 0, delta: "done", partial: message });
+          stream.push({ type: "done", reason: "stop", message });
+          return stream;
+        },
+      },
+      promptDir: home,
+      now: () => 0,
+      onStage: (stage, fields) => { if (stage === "controller_round") stages.push(fields ?? {}); },
+    });
+    for await (const _ of controller.talk({ conv: "telegram", seq: 9, text: "hi", signal: new AbortController().signal })) { /* Consume the turn. */ }
+    expect(stages).toHaveLength(1);
+    expect(stages[0]).toMatchObject({ model: `${model.provider}/${model.id}`, output_tokens: 4 });
+    expect(stages[0]).not.toHaveProperty("duration_ms");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});

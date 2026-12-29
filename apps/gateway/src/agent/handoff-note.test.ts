@@ -131,7 +131,7 @@ test("a rotation handoff carries the host state and no memory index", async () =
       personaDir: directory,
       database: db.database,
       timeZone: "UTC",
-      envValues: [],
+      envValues: () => [],
       now: () => new Date("2026-11-06T09:00:00"),
     }).append("a note before the rotation");
     expect(existsSync(join(memory, "INDEX.md"))).toBe(false);

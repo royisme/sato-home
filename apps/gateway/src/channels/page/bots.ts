@@ -51,7 +51,7 @@ export type BotsDeps = {
   controller(): { provider: string; model: string };
   /** Telegram's `/model` switch (`choice.switchController`): `same`, `unknown`, `pending` while a turn runs, `switched`. */
   switchController(provider: string, model: string): Promise<SwitchResult>;
-  envValues: readonly string[];
+  envValues: () => readonly string[];
   now(): number;
   onStage: Stage;
 };
@@ -77,7 +77,7 @@ export function createBotsDoor(deps: BotsDeps) {
   /** One edit through the one writer, with the version the caller read; `content` undefined removes the file. */
   const write = (file: string, content: string | undefined, expected: string): EditResult => editMemory({
     personaDir, edit: content === undefined ? { file } : { file, new_text: content },
-    now: new Date(deps.now()), envValues: deps.envValues, onStage: deps.onStage, expected,
+    now: new Date(deps.now()), envValues: deps.envValues(), onStage: deps.onStage, expected,
   });
 
   /** A refused write's answer, the same on every route: stale 409 with the version now, refused and secret 400, failed 500. */

@@ -5,6 +5,7 @@ import { AudioFrame, RpcError, type RpcInvocationData } from "@livekit/rtc-node"
 import { startDeviceServer, type DeviceOptions, type DeviceServer } from "../page/device-server";
 import { AGENT_IDENTITY } from "../voice/session";
 import { WAKE_RPC_METHOD } from "../voice/room-reports";
+import { WAKE_VERIFY_HEADER_BYTES, WAKE_VERIFY_MAGIC } from "./wake-verify";
 import {
   createBoardLinkHub,
   createRtcBoardLinkRoom,
@@ -742,5 +743,67 @@ describe("the hub's own call and linked list (k-otapath-1)", () => {
     hub.close(socket, 1000, "bye");
     expect(hub.linked()).toEqual([]);
     await hub.closeAll();
+  });
+
+  test("handles WKV1 wake-verify frames locally without publishing audio to the LiveKit room", async () => {
+    // Purpose: verify WKV1 binary frames invoke verifyWake, reply with wake_verify_result, log wake_verify, and never forward audio into LiveKit.
+    const fake = createFakeRoom();
+    const stages: Array<{ stage: string; fields?: Record<string, unknown> }> = [];
+    const replies = [true, false];
+    let seenSamples = 0;
+    const hub = createBoardLinkHub({
+      credentials: () => readBoardLivekitCredentials(TEST_CREDS),
+      createRoom: () => fake.room,
+      onStage: (stage, fields) => stages.push({ stage, fields }),
+      verifyWake: {
+        verify(pcm) {
+          seenSamples = pcm.length;
+          return { accept: replies.shift() ?? false, keyword: "HI_LUKA", ms: 18 };
+        },
+      },
+    });
+    const sent: string[] = [];
+    const socket = { send: (data: string | Uint8Array) => void sent.push(String(data)), close: () => {} };
+    hub.open(socket, "sat-1");
+    await waitFor(() => sent.includes(JSON.stringify({ type: "ready" })));
+
+    const makeWkv = (id: number, samples: number) => {
+      const buf = new Uint8Array(WAKE_VERIFY_HEADER_BYTES + samples * 2);
+      buf.set(WAKE_VERIFY_MAGIC, 0);
+      new DataView(buf.buffer).setUint32(4, id, true);
+      return buf;
+    };
+
+    hub.message(socket, makeWkv(7, 8000));
+    expect(seenSamples).toBe(8000);
+    expect(JSON.parse(sent[sent.length - 1]!)).toEqual({ type: "wake_verify_result", id: 7, accept: true });
+
+    hub.message(socket, makeWkv(8, 8000));
+    expect(JSON.parse(sent[sent.length - 1]!)).toEqual({ type: "wake_verify_result", id: 8, accept: false });
+
+    const beforeBad = sent.length;
+    hub.message(socket, makeWkv(9, 10));
+    expect(sent.length).toBe(beforeBad);
+    expect(stages.some((s) => s.stage === "wake_verify_bad_frame")).toBe(true);
+    expect(fake.capturedFrames.length).toBe(0);
+
+    await hub.closeAll();
+
+    // When verifyWake is omitted, WKV1 frames fail open (accept: true, bypass: 1) without touching LiveKit.
+    const bypassStages: Array<{ stage: string; fields?: Record<string, unknown> }> = [];
+    const bypassHub = createBoardLinkHub({
+      credentials: () => readBoardLivekitCredentials(TEST_CREDS),
+      createRoom: () => fake.room,
+      onStage: (stage, fields) => bypassStages.push({ stage, fields }),
+    });
+    const bypassSent: string[] = [];
+    const bypassSocket = { send: (data: string | Uint8Array) => void bypassSent.push(String(data)), close: () => {} };
+    bypassHub.open(bypassSocket, "sat-2");
+    await waitFor(() => bypassSent.includes(JSON.stringify({ type: "ready" })));
+    bypassHub.message(bypassSocket, makeWkv(11, 8000));
+    expect(JSON.parse(bypassSent[bypassSent.length - 1]!)).toEqual({ type: "wake_verify_result", id: 11, accept: true });
+    expect(bypassStages.find((s) => s.stage === "wake_verify")?.fields).toMatchObject({ id: 11, accept: 1, bypass: 1 });
+    expect(fake.capturedFrames.length).toBe(0);
+    await bypassHub.closeAll();
   });
 });

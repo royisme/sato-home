@@ -47,6 +47,7 @@ export type SpeechEnv = Partial<Record<
  * `stt-batch.test.ts` and `stt-fallback.test.ts` pin it to the order the functions really use, so change both together.
  */
 export function sttOrder(provider: string): { transcribe: readonly string[]; stt: readonly string[] } {
+  if (provider === "cohere-local") return { transcribe: ["CohereLocal", "Gemini", "ElevenLabs"], stt: ["CohereLocal", "Gemini"] };
   const order = provider === "google" ? ["Gemini", "ElevenLabs"] : ["ElevenLabs", "Gemini"];
   return { transcribe: order, stt: order };
 }

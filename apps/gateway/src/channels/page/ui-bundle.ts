@@ -1,4 +1,4 @@
-// Built UI files for the gateway's chat route `/chat/` (k-webuiserve-1): the built `apps/webui/dist` page and its
+// Built UI files for the gateway's web page at `/webui/` (k-webuiserve-1): the built `apps/webui/dist` page and its
 // hashed assets. Caller: channels/page/gateway.ts; tests pass fixture directories.
 import { readFileSync } from "node:fs";
 import { extname, join, resolve, sep } from "node:path";
@@ -24,7 +24,7 @@ const CONTENT_TYPES: Record<string, string> = {
 /** The built page and the directory its hashed assets live in. */
 export type UiBundle = { indexHtml: string; assetsDir: string };
 
-/** The built UI, or null when `apps/webui/dist` has not been built (`/chat/` then answers 404). */
+/** The built UI, or null when `apps/webui/dist` has not been built (`/webui/` then answers 404). */
 export function readUiBundle(dir: string | URL): UiBundle | null {
   const root = typeof dir === "string" ? dir : fileURLToPath(dir);
   try {

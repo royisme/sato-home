@@ -2,8 +2,9 @@
 // Tests replace the run directory, home, ref store and stage sink; no turn or journal lives here.
 import { closeSync, mkdirSync, openSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, extname, isAbsolute, join, sep } from "node:path";
+import { basename, extname, isAbsolute, join, relative, sep } from "node:path";
 import { IMAGE_MAX_BYTES, IMAGE_MIME, imageRefLine, type ImageRefs } from "../../agent/image-refs";
+import { isSecretPath } from "../../agent/deliverables";
 import { workDirOf } from "../../agent/layout";
 import type { ThreadConv } from "../../coordinator/journal";
 import type { Stage } from "../../ops/log";
@@ -21,14 +22,24 @@ export type PageFiles = ReturnType<typeof createPageFiles>;
 export const fileLine = (path: string, bytes: number, mime: string): string =>
   `[file ${path}, ${Math.ceil(bytes / 1024)} KB, ${mime || "unknown type"}]`;
 
-/** Only regular files strictly inside the real home qualify; missing paths fail closed. */
-function checked(path: string, runDir: string) {
+/** Only regular files strictly inside the real home qualify; secret names and paths are refused unless uploaded. */
+export function checked(path: string, runDir: string):
+  | { real: string; rel: string; bytes: number; modifiedAt: number; upload: boolean }
+  | { refused: string }
+  | undefined {
   try {
     if (!isAbsolute(path)) return undefined;
     const real = realpathSync(path);
-    if (!real.startsWith(realpathSync(runDir) + sep)) return undefined;
+    const root = realpathSync(runDir);
+    if (!real.startsWith(root.endsWith(sep) ? root : root + sep)) return undefined;
     const stat = statSync(real);
-    return stat.isFile() ? { real, bytes: stat.size } : undefined;
+    if (!stat.isFile()) return undefined;
+    const rel = relative(root, real);
+    const parts = rel.split(sep);
+    const upload = parts[0] === "workspace"
+      && ((parts.length === 3 && parts[1] === "uploads") || (parts.length === 4 && parts[2] === "uploads"));
+    if (!upload && (isSecretPath(path) || isSecretPath(rel))) return { refused: "secret-looking name" };
+    return { real, rel, bytes: stat.size, modifiedAt: stat.mtimeMs, upload };
   } catch {
     return undefined; // A vanished or unreadable file has no card and cannot be downloaded.
   }
@@ -42,7 +53,7 @@ export function filesIn(text: string, deps: Pick<FileDeps, "runDir" | "home">): 
     const run = match[0].replace(/[.,;:!?。，；：！？」』）]+$/u, "");
     const path = run.startsWith("~/") ? join(deps.home ?? homedir(), run.slice(2)) : run;
     const file = checked(path, deps.runDir);
-    if (file === undefined || seen.has(file.real)) continue;
+    if (file === undefined || "refused" in file || seen.has(file.real)) continue;
     seen.add(file.real);
     found.push({ path, name: basename(path), bytes: file.bytes });
     if (found.length === 8) break;
@@ -57,6 +68,25 @@ function cleanName(raw: string): string {
   const ext = extname(name);
   const tail = [...ext].slice(-119).join("");
   return [...name.slice(0, name.length - ext.length)].slice(0, 120 - [...tail].length).join("") + tail;
+}
+
+/** One inclusive byte range: `a-b`, `a-` or `-n`. Other forms are ignored by the caller. */
+function byteRange(header: string, bytes: number): { status: 206; start: number; end: number } | { status: 416 } | undefined {
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(header.trim());
+  if (match === null) return undefined;
+  const [, first, last] = match;
+  if (first === "" && last === "") return undefined;
+  if (first === "") {
+    const suffix = Number(last);
+    if (suffix === 0) return { status: 416 };
+    return bytes === 0 ? { status: 416 } : { status: 206, start: Math.max(0, bytes - suffix), end: bytes - 1 };
+  }
+  const start = Number(first);
+  if (start >= bytes) return { status: 416 };
+  if (last === "") return { status: 206, start, end: bytes - 1 };
+  const end = Number(last);
+  if (end < start) return undefined;
+  return { status: 206, start, end: Math.min(bytes - 1, end) };
 }
 
 export function createPageFiles(deps: FileDeps) {
@@ -108,14 +138,24 @@ export function createPageFiles(deps: FileDeps) {
       return new Response(`the file was not saved: ${message}`, { status: 500 });
     }
   }
-  function download(path: string): Response {
+  function download(path: string, range: string | null = null): Response {
     const file = checked(path, deps.runDir);
     if (file === undefined) return new Response("no such file in the agent's home", { status: 404 });
+    if ("refused" in file) return new Response(file.refused, { status: 403, headers: { "cache-control": "no-store" } });
     const body = Bun.file(file.real);
-    return new Response(body, { headers: {
+    const headers = {
       "content-type": body.type || "application/octet-stream",
       "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(basename(file.real))}`,
       "cache-control": "no-store",
+    };
+    const span = range === null ? undefined : byteRange(range, file.bytes);
+    if (span?.status === 416) {
+      return new Response(null, { status: 416, headers: { ...headers, "content-range": `bytes */${file.bytes}` } });
+    }
+    if (span === undefined) return new Response(body, { headers: { ...headers, "accept-ranges": "bytes" } });
+    return new Response(body.slice(span.start, span.end + 1), { status: 206, headers: {
+      ...headers, "accept-ranges": "bytes", "content-range": `bytes ${span.start}-${span.end}/${file.bytes}`,
+      "content-length": String(span.end - span.start + 1),
     } });
   }
   return { upload, download, filesIn: (text: string) => filesIn(text, deps) };
@@ -124,7 +164,9 @@ export function createPageFiles(deps: FileDeps) {
 /** Routes arrive here only after the conversation door and the gateway's auth checks. */
 export async function handlePageFileRequest(request: Request, url: URL, files: PageFiles | undefined, conv?: PageConv): Promise<Response> {
   if (files === undefined) return new Response("no page files", { status: 404 });
-  if (request.method === "GET" && url.pathname === "/api/conversations/file") return files.download(url.searchParams.get("path") ?? "");
+  if (request.method === "GET" && url.pathname === "/api/conversations/file") {
+    return files.download(url.searchParams.get("path") ?? "", request.headers.get("range"));
+  }
   if (request.method === "POST" && url.pathname === "/api/conversations/upload" && conv !== undefined) {
     return files.upload(request, conv, url.searchParams.get("name") ?? "");
   }

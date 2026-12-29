@@ -200,7 +200,7 @@ export function Room(props: { chat: Chat; conv: string }) {
           activeTab={dockTab()}
           selectedArtifactSeq={artifactSeq()}
           onTabChange={setDockTab}
-          onSelectArtifact={setArtifactSeq}
+          onClearArtifact={() => setArtifactSeq(null)}
           onClose={() => setDetailsHash(props.conv, false)}
           onSendPrompt={sendPrompt}
         />

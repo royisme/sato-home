@@ -35,7 +35,7 @@ test("memory_search advertises chat and finds its journal lines", async () => {
     const now = new Date("2026-12-01T14:00:00Z");
     const journal = createJournal(db.database, () => now.getTime());
     const seq = await journal.add({ kind: "owner_said", conv: "chat", payload: { text: "A telescope arrived." } });
-    const memory = createMemoryActions({ label: (conv: string) => conv, personaDir, database: db.database, timeZone: "UTC", envValues: [], now: () => now });
+    const memory = createMemoryActions({ label: (conv: string) => conv, personaDir, database: db.database, timeZone: "UTC", envValues: () => [], now: () => now });
     const tool = toolNamed(createTaskTools(new MockTaskController(), "session-1", { memory }), "memory_search");
     expect(tool.description).toContain("page, device, telegram, chat");
     expect(outputText(await tool.execute({ query: "telescope" }, api("call-1"), context)))

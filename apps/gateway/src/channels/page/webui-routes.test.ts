@@ -3,6 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { readDoorToken } from "../../cli/device";
 import { startGateway, tokenInPage, type Gateway, type GatewayOptions, type GatewayState } from "./gateway";
 
 const roots: string[] = [];
@@ -22,9 +23,9 @@ function fixture() {
   return root;
 }
 
-function serve(root: string, onApproval?: GatewayOptions["onApproval"], webuiDist = join(root, "chat")) {
+function serve(root: string, onApproval?: GatewayOptions["onApproval"], webuiDist = join(root, "chat"), webAuth?: GatewayOptions["webAuth"]) {
   const gateway = startGateway({
-    port: 0, webuiDist, onApproval,
+    port: 0, webuiDist, onApproval, webAuth,
     createTurn: () => { throw new Error("HTTP must not create a Turn"); },
     state: async () => empty, onClientState() {}, onNotificationAck() {},
   });
@@ -37,46 +38,73 @@ afterEach(async () => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-// / is the built-in page.html (never a redirect, r-webdrop-1); chat gets the same token and only its assets.
-test("/ serves page.html, and chat serves its own bundle and confined assets with the same token", async () => {
+test("the web and voice pages carry the same token and the web page serves only its confined assets", async () => {
   const base = serve(fixture());
-  const root = await fetch(`${base}/`, { redirect: "manual" });
-  expect(root.status).toBe(200);
-  expect(root.headers.get("cache-control")).toBe("no-store");
-  const voice = await root.text();
+  const voicePage = await fetch(`${base}/voice/`);
+  expect(voicePage.status).toBe(200);
+  expect(voicePage.headers.get("cache-control")).toBe("no-store");
+  const voice = await voicePage.text();
   expect(voice).toMatch(/const TOKEN = "[0-9a-f-]{36}"/);
-  const response = await fetch(`${base}/chat/`);
+  const response = await fetch(`${base}/webui/`);
+  expect(response.status).toBe(200);
   const chat = await response.text();
   expect(chat).toStartWith("chat");
-  expect(tokenInPage(chat)).toBeTruthy();
   expect(tokenInPage(chat)).toBe(tokenInPage(voice));
   expect(chat).not.toContain("__TOKEN__");
   expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8");
   expect(response.headers.get("cache-control")).toBe("no-store");
   expect(response.headers.get("access-control-allow-origin")).toBeNull();
-  const asset = await fetch(`${base}/chat/assets/app.js`);
+  const asset = await fetch(`${base}/webui/assets/app.js`);
+  expect(asset.status).toBe(200);
   expect(asset.headers.get("content-type")).toBe("text/javascript; charset=utf-8");
   expect(await asset.text()).toContain("chat");
   const legacy = ["/assets/app.js", "/favicon.ico", "/site.webmanifest"];
-  for (const path of ["/chat/assets/..%2Findex.html", "/chat/assets/missing.js", "/chat/index.html", "/chat/other", ...legacy]) {
+  for (const path of ["/webui/assets/..%2Findex.html", "/webui/assets/missing.js", "/webui/index.html", "/webui/other", ...legacy]) {
     expect((await fetch(base + path)).status).toBe(404);
   }
-  expect((await fetch(`${base}/chat/`, { method: "POST" })).status).toBe(404);
+  expect((await fetch(`${base}/webui/`, { method: "POST" })).status).toBe(404);
 });
 
-// An unbuilt app is explicit, /chat redirects only to its slash form, and / still hands out the token.
-test("chat redirect and missing bundle", async () => {
+test.each([true, false])("redirects, login and CLI token fallback (built=%s)", async (built) => {
   const root = fixture();
-  const base = serve(root, undefined, join(root, "missing"));
-  const page = await fetch(`${base}/`, { redirect: "manual" });
-  expect(page.status).toBe(200);
-  expect(tokenInPage(await page.text())).toMatch(/^[0-9a-f-]{36}$/);
-  const redirect = await fetch(`${base}/chat`, { redirect: "manual" });
-  expect(redirect.status).toBe(308);
-  expect(redirect.headers.get("location")).toBe("/chat/");
-  const missing = await fetch(`${base}/chat/`);
-  expect(missing.status).toBe(404);
-  expect(await missing.text()).toBe("chat app not built: bun run webui:build");
+  let password: string | undefined;
+  const landing = built ? "/webui/" : "/voice/";
+  const base = serve(root, undefined, join(root, built ? "chat" : "missing"), {
+    bind: () => "loopback", allowedHosts: () => [], publicUrl: () => "", password: () => password,
+  });
+  const token = tokenInPage(await (await fetch(`${base}${landing}`)).text());
+  expect(token).toMatch(/^[0-9a-f-]{36}$/);
+  expect(await readDoorToken((input, init) => fetch(new URL(new URL(input).pathname, base), init), root)).toBe(token);
+
+  for (const configuredPassword of [undefined, "fixture-password"]) {
+    password = configuredPassword;
+    const query = "?q=a%20b&q=c%2Fd";
+    for (const [from, to] of [
+      ["/", landing], ["/webui", "/webui/"], ["/voice", "/voice/"],
+      ["/chat", "/webui/"], ["/chat/", "/webui/"], ["/chat/assets/app.js", "/webui/assets/app.js"],
+    ]) {
+      const url = `${base}${from}${query}#/thread%3Aid%3A1`;
+      for (const method of ["GET", "HEAD"]) {
+        const response = await fetch(url, { method, redirect: "manual" });
+        expect(response.status).toBe(302);
+        expect(response.headers.get("location")).toBe(to + query);
+        expect(response.headers.get("cache-control")).toBe("no-store");
+      }
+      const denied = await fetch(url, { redirect: "manual", headers: { host: "evil.example" } });
+      expect(denied.status).toBe(403);
+      expect(denied.headers.get("location")).toBeNull();
+    }
+    const voice = await fetch(`${base}/voice/`);
+    expect(voice.status).toBe(password === undefined ? 200 : 401);
+    expect(tokenInPage(await voice.text())).toBe(password === undefined ? token : undefined);
+    const webui = await fetch(`${base}/webui/`);
+    expect(webui.status).toBe(built ? (password === undefined ? 200 : 401) : 404);
+    const html = await webui.text();
+    expect(tokenInPage(html)).toBe(built && password === undefined ? token : undefined);
+    if (!built) expect(html).toBe("chat app not built: bun run webui:build");
+    const asset = await fetch(`${base}/chat/assets/app.js`);
+    expect(asset.status).toBe(built ? 200 : 404);
+  }
 });
 
 // Untrusted or malformed answers cannot reach the answer callback; valid outcomes share the WS mapping.
@@ -86,7 +114,7 @@ test("HTTP approval validates token, origin and body before answering", async ()
     calls.push(args);
     return calls.length === 1 ? "approved" : { rejected: "expired" };
   });
-  const token = tokenInPage(await (await fetch(`${base}/chat/`)).text());
+  const token = tokenInPage(await (await fetch(`${base}/webui/`)).text());
   const path = `${base}/api/conversations/approval`;
   const body = { id: "r1", decision: "allow", revision: 3, digest: "d1" };
   const post = (text: string, headers?: HeadersInit, suffix = `?token=${token}`) =>
@@ -112,7 +140,7 @@ test("approval unavailable and thrown answers", async () => {
   const root = fixture();
   for (const onApproval of [undefined, async () => { throw new Error("answer failed"); }]) {
     const base = serve(root, onApproval);
-    const token = tokenInPage(await (await fetch(`${base}/chat/`)).text());
+    const token = tokenInPage(await (await fetch(`${base}/webui/`)).text());
     const response = await fetch(`${base}/api/conversations/approval?token=${token}`, {
       method: "POST", body: JSON.stringify({ id: "r1", decision: "deny", revision: 3, digest: "d1" }),
     });

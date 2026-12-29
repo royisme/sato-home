@@ -21,12 +21,14 @@ import type { DeviceOptions } from "./channels/page/device-server";
 import type { DeviceDoor } from "./channels/device/device-door";
 import type { InputDoor } from "./coordinator/input-door";
 import type { Label } from "./coordinator/threads";
+import type { ArtifactsDoor } from "./channels/page/artifacts";
 import type { BotsDoor } from "./channels/page/bots";
 import type { ConversationsDoor } from "./channels/page/conversations";
 import type { GatewayState } from "./channels/page/gateway";
 import type { LibraryDoor } from "./channels/page/library";
 import type { ProvidersDoor } from "./channels/page/providers";
 import type { ModelsDoor } from "./channels/page/models";
+import type { Bench } from "./ops/bench-run";
 import type { QuestionsDoor } from "./channels/page/page-questions";
 import type { TaskStreamDoor } from "./channels/page/task-stream";
 import type { WorkspaceDoor } from "./channels/page/workspace";
@@ -105,10 +107,12 @@ export type VoiceLoopOptions = {
   taskStream?: TaskStreamDoor;
   /** A space's read-only files, diff and tasks (k-webui-artifact-1): `GET /api/workspace/*`. */
   workspace?: WorkspaceDoor;
+  /** The agent's named work across conversations (k-artifacts-1): `GET /api/artifacts`. */
+  artifacts?: ArtifactsDoor;
   /** The chat app's read-only search and capability status (k-webui-workdesk-1): `GET /api/workdesk/*`. */
   workdesk?: WorkdeskDoor;
-  /** The owner's model routes (k-models-control-1): `GET` and `PUT /api/models`. */
-  models?: ModelsDoor;
+  /** The owner's model settings and Workbench batches pass through to the same protected page routes. */
+  models?: ModelsDoor & { bench?: Bench };
   /** Controlled remote web access & session auth (k-webauth-1). */
   webAuth?: WebAuthConfig;
   /** Optional home directory where `run/door.token` (mode 0600) is persisted while the gateway runs. */

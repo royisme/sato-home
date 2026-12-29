@@ -1,0 +1,470 @@
+/* The Artifacts page, one opened artifact, and the dock's list of them (k-artifacts-2).
+   The page shell, card, rows, errors and empty panel are library.css's; the kind's square is cards.css's. */
+
+.artifacts-column.webui-lib-column {
+  max-width: 960px;
+}
+
+/* Filters */
+.artifacts-filters {
+  display: grid;
+  gap: var(--ha-space-2);
+  margin-top: 22px;
+}
+
+.artifacts-filter-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--ha-space-2);
+}
+
+.artifacts-filter-row > .ui-value {
+  max-width: 220px;
+}
+
+.artifacts-views {
+  display: flex;
+  flex: none;
+  gap: var(--ha-space-0-5);
+}
+
+.artifacts-views > .ui-button {
+  --btn-icon-size: var(--ha-control-md);
+}
+
+.artifacts-views > .ui-button[aria-pressed="true"] {
+  --btn-bg: var(--ha-fill-selected);
+  --btn-hover: var(--ha-fill-selected);
+  --btn-fg: var(--ha-text-selected);
+}
+
+.artifacts-kinds {
+  display: flex;
+  min-width: 0;
+  gap: var(--ha-space-0-5);
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+
+.artifacts-kinds > .ui-tabs-trigger {
+  flex: none;
+  padding-inline: var(--ha-space-3);
+  font-size: var(--ha-text-sm);
+}
+
+.artifacts-kinds > .ui-tabs-trigger[aria-pressed="true"] {
+  background-color: var(--ha-fill-selected);
+  color: var(--ha-text-selected);
+}
+
+.artifacts-result {
+  margin-top: var(--ha-space-3);
+}
+
+.artifacts-count {
+  margin: 0 0 var(--ha-space-2);
+  padding-inline: var(--ha-space-4);
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-sm);
+  line-height: var(--ha-leading-sm);
+}
+
+/* A row: the kind, the name over what it was made for, then where, how big and when. */
+.artifacts-row {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) 120px 72px 56px;
+}
+
+.artifacts-folder {
+  color: var(--ha-text-secondary);
+  font-weight: var(--ha-weight-regular);
+}
+
+.artifacts-cell {
+  overflow: hidden;
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-sm);
+  line-height: var(--ha-leading-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.artifacts-cell[data-number] {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.webui-lib-page .webui-lib-row:has(> .attachment-file-visual, > .attachment-file-image)::before {
+  left: calc(var(--ha-space-4) + 36px + var(--ha-space-3));
+}
+
+.webui-lib-empty > .ui-button {
+  margin-top: var(--ha-space-2);
+}
+
+/* Grid: for pictures first; every other kind shows its square on the same ground. */
+.artifacts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: var(--ha-space-3);
+}
+
+.artifacts-tile {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--ha-radius-lg);
+  background: var(--ha-bg-surface);
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.artifacts-tile:hover {
+  background: var(--ha-fill-hover);
+}
+
+.artifacts-tile:active {
+  background: var(--ha-fill-active);
+}
+
+.artifacts-tile:focus-visible,
+.artifacts-player:focus-within {
+  outline: 2px solid var(--ha-focus);
+  outline-offset: 2px;
+}
+
+.artifacts-tile-face {
+  display: grid;
+  height: 120px;
+  place-items: center;
+  background: var(--ha-bg-sunken);
+}
+
+.artifacts-tile-face > img {
+  width: 100%;
+  height: 120px;
+  object-fit: cover;
+}
+
+.artifacts-tile-text {
+  display: grid;
+  gap: var(--ha-space-0-5);
+  padding: var(--ha-space-2) var(--ha-space-3) var(--ha-space-3);
+}
+
+.artifacts-tile-text > .webui-lib-row-title {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* One artifact: what it is, then the thing itself, with its origin beside it where there is room. */
+.artifacts-page {
+  container: artifacts-page / inline-size;
+}
+
+.artifacts-open,
+.webui-lib-page[data-view="detail"].artifacts-page .webui-lib-back-bar {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 1080px;
+  margin: 0 auto;
+}
+
+.artifacts-open {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 264px;
+  align-items: start;
+  gap: 22px var(--ha-space-6);
+  padding: var(--ha-space-2) var(--ha-space-6) 48px;
+}
+
+.artifacts-head {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--ha-space-3) var(--ha-space-4);
+}
+
+.artifacts-head-text {
+  min-width: 0;
+}
+
+.artifacts-actions {
+  display: flex;
+  flex: none;
+  gap: var(--ha-space-2);
+}
+
+/* Download is a link that looks like its neighbour. */
+.artifacts-actions > a {
+  text-decoration: none;
+}
+
+.artifacts-view {
+  min-width: 0;
+}
+
+/* The shared library parts keep the design's gaps here: a card starts with its column, a panel 22px below. */
+.artifacts-view > .webui-lib-block {
+  margin-top: 0;
+}
+
+.artifacts-view > .webui-lib-empty,
+.artifacts-result > .webui-lib-empty {
+  margin-top: 22px;
+}
+
+.artifacts-view > .genui-card {
+  max-width: none;
+}
+
+/* The page's heading already says the name. */
+.artifacts-view .genui-title {
+  display: none;
+}
+
+.artifacts-view .genui-tools {
+  margin-inline-start: auto;
+}
+
+.artifacts-picture {
+  display: grid;
+  overflow: hidden;
+  place-items: center;
+  border-radius: var(--ha-radius-lg);
+  background: var(--ha-bg-sunken);
+}
+
+.artifacts-picture > img {
+  max-width: 100%;
+  max-height: 72vh;
+  object-fit: contain;
+}
+
+.artifacts-player {
+  border-radius: var(--ha-radius-lg);
+  background: var(--ha-bg-surface);
+  padding: var(--ha-space-4);
+}
+
+.artifacts-player > audio {
+  display: block;
+  width: 100%;
+}
+
+.artifacts-text {
+  margin: 0;
+  font-family: var(--ha-font-mono);
+  font-size: var(--ha-text-sm);
+  line-height: var(--ha-leading-base);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.artifacts-refusal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ha-space-2);
+  border-top: 1px solid var(--ha-border-default);
+  padding: var(--ha-space-2) var(--ha-space-3);
+}
+
+.artifacts-refusal > .genui-note {
+  padding: 0;
+}
+
+/* Where it came from: a plain list, no card, so the artifact stays the only surface. */
+.artifacts-facts {
+  display: grid;
+  gap: var(--ha-space-3);
+  margin: 0;
+  font-size: var(--ha-text-sm);
+  line-height: var(--ha-leading-sm);
+}
+
+.artifacts-facts dt {
+  color: var(--ha-text-secondary);
+}
+
+.artifacts-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.artifacts-facts dd[data-path] {
+  font-family: var(--ha-font-mono);
+  font-size: var(--ha-text-xs);
+}
+
+.artifacts-more {
+  display: none;
+}
+
+@container artifacts-page (max-width: 860px) {
+  .artifacts-open {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* The origin goes above the artifact, folded: a long document would bury it. */
+  .artifacts-origin {
+    grid-row: 2;
+  }
+
+  .artifacts-more {
+    display: inline-flex;
+    margin-inline-start: calc(-1 * var(--ha-space-2));
+  }
+
+  .artifacts-origin:not([data-open]) > .artifacts-facts {
+    display: none;
+  }
+
+  .artifacts-origin[data-open] > .artifacts-facts {
+    margin-top: var(--ha-space-2);
+  }
+}
+
+/* The dock's tab: the same rows on the panel, with the origin left out because it is this room. */
+.artifacts-dock-row {
+  display: grid;
+  width: 100%;
+  min-height: 48px;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--ha-space-3);
+  border: 0;
+  border-radius: var(--ha-radius-md);
+  background: transparent;
+  padding: var(--ha-space-1-5) var(--ha-space-2);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.artifacts-dock-list {
+  display: grid;
+  gap: var(--ha-space-0-5);
+  margin: 0 calc(-1 * var(--ha-space-2));
+}
+
+.artifacts-dock-row:hover {
+  background: var(--ha-fill-hover);
+}
+
+.artifacts-dock-row:focus-visible {
+  outline: 2px solid var(--ha-focus);
+  outline-offset: -2px;
+}
+
+.artifacts-dock-row .webui-lib-row-title,
+.artifacts-dock-row .webui-lib-row-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.artifacts-dock-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ha-space-2);
+  margin-bottom: var(--ha-space-2);
+}
+
+.artifacts-dock-title {
+  margin: 0 0 var(--ha-space-3);
+  font-size: var(--ha-text-lg);
+  font-weight: var(--ha-weight-semibold);
+  line-height: var(--ha-leading-lg);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 719px) {
+  .artifacts-filter-row {
+    flex-wrap: wrap;
+  }
+
+  .artifacts-filter-row > .webui-search-box {
+    flex-basis: 100%;
+  }
+
+  .artifacts-filter-row > .webui-search-box > .webui-search-input {
+    font-size: var(--ha-text-field-phone);
+  }
+
+  .artifacts-filter-row > .ui-value {
+    min-height: var(--ha-control-xl);
+    max-width: none;
+    margin-inline-start: calc(-1 * var(--ha-space-2));
+  }
+
+  .artifacts-views {
+    margin-inline-start: auto;
+  }
+
+  .artifacts-views > .ui-button {
+    --btn-icon-size: var(--ha-control-xl);
+  }
+
+  /* The kinds run off the right edge, so the cut word says there is more. */
+  .artifacts-kinds {
+    margin-inline: -12px;
+    padding-inline: 12px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .artifacts-kinds > .ui-tabs-trigger {
+    min-height: var(--ha-control-xl);
+  }
+
+  .artifacts-row {
+    grid-template-columns: 36px minmax(0, 1fr) auto;
+  }
+
+  .artifacts-row > .artifacts-cell:not([data-when]) {
+    display: none;
+  }
+
+  .artifacts-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--ha-space-2);
+  }
+
+  .artifacts-open {
+    gap: var(--ha-space-4);
+    padding: var(--ha-space-1) 12px 40px;
+  }
+
+  .artifacts-head {
+    flex-direction: column;
+  }
+
+  .artifacts-actions {
+    width: 100%;
+  }
+
+  .artifacts-actions > .ui-button {
+    min-height: var(--ha-control-xl);
+    flex: 1;
+  }
+
+  .artifacts-more,
+  .artifacts-dock-bar > .ui-button {
+    min-height: var(--ha-control-xl);
+  }
+}

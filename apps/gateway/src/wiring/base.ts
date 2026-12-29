@@ -22,10 +22,12 @@ export async function startBase() {
   const stopStartupWatchdog = supervised ? startStartupWatchdog({ exit: (code) => process.exit(code) }) : undefined;
   const env = resolveEnv();
   const shared = loadSharedKeys();
+  // What this process uses until it restarts, and what the files hold now, without doubles (k-scrub-1).
+  const secretValues = (): string[] => [...new Set([...envSecretValues(env, shared.keys), ...envSecretValues()])];
   const lifecycle = await startLifecycle({ env, supervised, language: config.language, ...(configRepair === undefined ? {} : { repaired: configRepair }), onStage: createStageLog("ops/lifecycle.ts") });
   if (lifecycle === undefined) process.exit(OK);
   // s-log-1: the ndjson mirror and the run-<pid>.json record start with this run.
-  const gatewayLog = await startGatewayLog({ home: homeDir(), pid: process.pid, envValues: envSecretValues(env, shared.keys) });
+  const gatewayLog = await startGatewayLog({ home: homeDir(), pid: process.pid, envValues: secretValues });
   logStage("shared_keys", shared.broken ? { broken: true } : { names: Object.keys(shared.keys).sort() });
   if (env.GEMINI_API_KEY === undefined || env.FISH_AUDIO_API_KEY === undefined) {
     console.error(KEYS_REQUIRED);
@@ -44,7 +46,7 @@ export async function startBase() {
   // k-mouthpick-1: the mouth and the one voice mind are read live at the start of each turn
   // (choice.mind, agent/model-choice.ts), so only the agent's own turns' model is fixed at start-up.
   const { strong } = mindModels(persisted.controller, known, logStage);
-  return { logStage, supervised, stopStartupWatchdog, env, geminiKey: env.GEMINI_API_KEY, shared, lifecycle, gatewayLog, models, choice, catalog, known, strong };
+  return { logStage, supervised, stopStartupWatchdog, env, geminiKey: env.GEMINI_API_KEY, shared, secretValues, lifecycle, gatewayLog, models, choice, catalog, known, strong };
 }
 
 export type Base = Awaited<ReturnType<typeof startBase>>;

@@ -5,5 +5,8 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-/** pi's models.json under the user's home. */
-export const piModelsPath = (): string => join(homedir(), ".pi", "agent", "models.json");
+/** pi's models.json under `PI_CODING_AGENT_DIR` when set, else under the user's home. */
+export const piModelsPath = (): string => {
+  const dir = process.env.PI_CODING_AGENT_DIR;
+  return join(dir === undefined || dir === "" ? join(homedir(), ".pi", "agent") : dir, "models.json");
+};

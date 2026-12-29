@@ -12,6 +12,8 @@
 import type { EnvKey } from "../config";
 import type { ProviderView } from "../config/pi-models-store";
 import { ELEVENLABS_MODELS_URL, isGatewayApi, isPiAddress } from "../config/provider-models";
+import { cohereSttUrl } from "../voice/stt-local-cohere";
+import { breezeTtsUrl } from "../voice/tts-local-breeze";
 import { parseOmnivoiceUrl } from "../voice/tts-omnivoice";
 import type { Clock } from "../voice/turn";
 import { systemClock, type Probe } from "./health";
@@ -39,6 +41,12 @@ const ENV_KEY_OF: Record<string, EnvKey> = {
   omnivoice: "OMNIVOICE_API_KEY",
 };
 
+/** The local services' health pages: no key, so each is its own role (the address is the service's). */
+const LOCAL_HEALTH: Record<string, () => string> = {
+  "breeze-local": () => new URL("/health", breezeTtsUrl()).href,
+  "cohere-local": () => new URL("/health", cohereSttUrl()).href,
+};
+
 /** How long one probe waits before it gives up: the request is aborted and the probe fails. */
 const PROBE_TIMEOUT_MS = 10_000;
 
@@ -48,6 +56,8 @@ const endpointOf = ({ provider, apiKey, baseUrl }: ProviderRole): { url: string;
   if (provider === "google") return { url: GEMINI_MODELS_URL, headers: { "x-goog-api-key": apiKey } };
   if (provider === "fish") return { url: FISH_MODELS_URL, headers: { Authorization: `Bearer ${apiKey}` } };
   if (provider === "elevenlabs") return { url: ELEVENLABS_MODELS_URL, headers: { "xi-api-key": apiKey } };
+  const health = LOCAL_HEALTH[provider];
+  if (health !== undefined) return { url: health(), headers: {} };
   return undefined;
 };
 
@@ -63,6 +73,7 @@ export function providerKeys(deps: {
 }): ProviderKeys {
   const role = (provider: string): ProviderRole | undefined => {
     if (provider === "magpie") return deps.magpie === undefined ? undefined : { provider, ...deps.magpie };
+    if (LOCAL_HEALTH[provider] !== undefined) return { provider, apiKey: "" };
     // omnivoice needs its endpoint too (k-omnivoice-url-1): without a valid one it cannot speak, so its probe fails.
     if (provider === "omnivoice" && parseOmnivoiceUrl(deps.env.OMNIVOICE_URL) === undefined) return undefined;
     const envKey = ENV_KEY_OF[provider];

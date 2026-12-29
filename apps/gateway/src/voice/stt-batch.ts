@@ -6,6 +6,7 @@
 import type { VoicePair } from "../config/model-lists";
 import { redact, type SttCallbacks, type Transcript } from "./stt";
 import { transcribeElevenLabs } from "./stt-elevenlabs-live";
+import { transcribeCohereLocal } from "./stt-local-cohere";
 
 /** The newest Gemini model on the owner's key that answers this `generateContent` request (checked 2026-11-13, d-sttfirst-1). */
 const BATCH_GEMINI_MODEL = "gemini-3.8-flash";
@@ -42,6 +43,17 @@ export function wav(pcm: Int16Array): Uint8Array {
   for (let i = 0; i < pcm.length; i++) view.setInt16(44 + i * 2, pcm[i], true);
   return bytes;
 }
+
+/** The kept frames as one buffer, in the order they were spoken. */
+export const joinFrames = (frames: Int16Array[]): Int16Array => {
+  const joined = new Int16Array(frames.reduce((total, frame) => total + frame.length, 0));
+  let offset = 0;
+  for (const frame of frames) {
+    joined.set(frame, offset);
+    offset += frame.length;
+  }
+  return joined;
+};
 
 /** One Gemini batch request for the whole note; the transcript, or "" when it heard no words. */
 export async function transcribeGemini(
@@ -90,10 +102,11 @@ export function batchStt(options: {
   const request = options.fetchImpl ?? fetch;
   const elevenLabsKey = options.elevenLabsKey;
   return async (pcm) => {
-    const googleFirst = options.readStt().provider === "google";
+    const picked = options.readStt().provider;
+    const googleFirst = picked === "google" || picked === "cohere-local";
     const audioMs = pcm.length / SAMPLES_PER_MS;
     const ask = async (
-      provider: "gemini" | "elevenlabs",
+      provider: "gemini" | "elevenlabs" | "cohere-local",
       key: string,
       call: (signal: AbortSignal) => Promise<string>,
     ): Promise<Transcript> => {
@@ -117,6 +130,14 @@ export function batchStt(options: {
     };
     const askGemini = (): Promise<Transcript> =>
       ask("gemini", options.geminiKey, (signal) => transcribeGemini(pcm, options.geminiKey, signal, request));
+    // The local Cohere service first when picked; a failure goes on to the cloud order below.
+    if (picked === "cohere-local") {
+      try {
+        return await ask("cohere-local", "", (signal) => transcribeCohereLocal(pcm, signal, request));
+      } catch {
+        // its stage line carries the reason
+      }
+    }
     // No key or an empty one: Gemini is asked alone, as before the order changed (d-sttfirst-1).
     if (elevenLabsKey === undefined || elevenLabsKey === "") return askGemini();
     const askElevenLabs = (): Promise<Transcript> =>

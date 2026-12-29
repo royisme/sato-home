@@ -6,8 +6,9 @@
 
 import { STT_MODELS, type VoicePair } from "../config/model-lists";
 import { redact, SttTurn, type OpenSocket, type SttCallbacks, type SttTurnLike, type Transcript } from "./stt";
-import { transcribeGemini } from "./stt-batch";
+import { joinFrames, transcribeGemini } from "./stt-batch";
 import { ElevenLabsLiveSttTurn, transcribeElevenLabs, type OpenHeaderSocket } from "./stt-elevenlabs-live";
+import { CohereLocalSttTurn } from "./stt-local-cohere";
 
 export { transcribeElevenLabs };
 
@@ -98,17 +99,6 @@ export class FallbackSttTurn implements SttTurnLike {
   }
 }
 
-/** The kept frames as one buffer, in the order they were spoken. */
-const joinFrames = (frames: Int16Array[]): Int16Array => {
-  const joined = new Int16Array(frames.reduce((total, frame) => total + frame.length, 0));
-  let offset = 0;
-  for (const frame of frames) {
-    joined.set(frame, offset);
-    offset += frame.length;
-  }
-  return joined;
-};
-
 /** Open the picked provider for this turn, with the other provider in reserve when keyed. */
 export function sttFactory(
   geminiKey: string,
@@ -124,6 +114,15 @@ export function sttFactory(
       model: picked.provider === "google" ? picked.model : STT_MODELS[1].model,
       ...(deps?.openGeminiSocket === undefined ? {} : { openSocket: deps.openGeminiSocket }),
     });
+    // The local Cohere service first; an utterance it fails on goes to Gemini's batch once.
+    if (picked.provider === "cohere-local") {
+      return new FallbackSttTurn({
+        callbacks,
+        build: (observed) => new CohereLocalSttTurn({ callbacks: observed, ...(deps?.fetchImpl === undefined ? {} : { fetchImpl: deps.fetchImpl }) }),
+        apiKey: geminiKey,
+        fallback: (pcm, signal) => transcribeGemini(pcm, geminiKey, signal, deps?.fetchImpl),
+      });
+    }
     if (elevenLabsKey === undefined || elevenLabsKey === "") return buildGemini(callbacks);
     if (picked.provider === "google") {
       return new FallbackSttTurn({ callbacks, build: buildGemini, apiKey: elevenLabsKey, fetchImpl: deps?.fetchImpl });

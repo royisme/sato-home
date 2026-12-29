@@ -32,7 +32,6 @@ test("the public defaults use Google models, keep the mouth and judge off and na
   expect(PUBLIC.subscriptionPrefix).toBeUndefined();
   expect(PUBLIC.subscriptionProvider).toBeUndefined();
   expect(PUBLIC.scheduleVerifyJob).toBe(false);
-  expect(PUBLIC.canaryModel.startsWith("google/")).toBe(true);
 });
 
 test("the public distribution file names no private route or local port", () => {

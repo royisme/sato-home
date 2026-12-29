@@ -1,0 +1,461 @@
+/* The Workbench (k-bench-2). The page shell, card, rows, errors and empty panel are library.css's; fields,
+ * buttons, menus and the dialog are primitives.css's; the model picker is settings/shell.css's. */
+
+.bench-page {
+  container: bench-page / inline-size;
+}
+
+.bench-column.webui-lib-column {
+  max-width: 1160px;
+}
+
+.webui-lib-page[data-view="detail"].bench-page :is(.webui-lib-back-bar, .webui-lib-column) {
+  max-width: 1320px;
+}
+
+/* New run beside history */
+.bench-home {
+  display: grid;
+  grid-template-columns: 440px minmax(0, 1fr);
+  align-items: start;
+  gap: var(--ha-space-6);
+  margin-top: 22px;
+}
+
+.bench-form {
+  display: grid;
+  gap: var(--ha-space-4);
+  /* The card clips its rows; here the model panel has to lie over its edge. */
+  overflow: visible;
+  padding: var(--ha-space-4);
+}
+
+.bench-form .bench-prompt {
+  min-height: 132px;
+}
+
+.bench-form .bench-system {
+  min-height: 56px;
+}
+
+.bench-optional {
+  color: var(--ha-text-secondary);
+  font-weight: var(--ha-weight-regular);
+}
+
+.bench-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: start;
+  gap: var(--ha-space-3);
+}
+
+.bench-pair .ui-input {
+  font-variant-numeric: tabular-nums;
+}
+
+.bench-models {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bench-model {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  gap: var(--ha-space-2);
+  border-bottom: 1px solid var(--ha-border-default);
+}
+
+.bench-model-id {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+}
+
+.bench-model-id > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bench-model-name {
+  font-size: var(--ha-text-base);
+  line-height: var(--ha-leading-base);
+}
+
+.bench-model-route {
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-xs);
+  line-height: var(--ha-leading-sm);
+}
+
+.bench-model > .ui-value {
+  flex: none;
+}
+
+.bench-add {
+  justify-self: start;
+}
+
+.bench-form .ha-model-picker {
+  max-width: none;
+}
+
+/* The panel lies over the fields under it, so opening it moves nothing. */
+.bench-form .ha-model-picker-panel {
+  position: absolute;
+  z-index: var(--ha-layer-dropdown);
+  top: calc(100% + var(--ha-space-1));
+  right: 0;
+  left: 0;
+}
+
+.bench-run {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ha-space-3);
+}
+
+.bench-run-count {
+  margin: 0;
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-sm);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--ha-leading-sm);
+}
+
+.bench-alert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ha-space-2) var(--ha-space-3);
+  margin: 0;
+  color: var(--ha-danger);
+  font-size: var(--ha-text-sm);
+  line-height: var(--ha-leading-sm);
+}
+
+/* History */
+.bench-history-head {
+  display: flex;
+  min-height: var(--ha-control-md);
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ha-space-3);
+  margin-bottom: var(--ha-space-2);
+  padding-inline-start: var(--ha-space-4);
+}
+
+.bench-history-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding-inline: var(--ha-space-4) var(--ha-space-2);
+}
+
+.bench-history-row + .bench-history-row::before {
+  position: absolute;
+  inset: 0 0 auto calc(var(--ha-space-4) + 16px + var(--ha-space-3));
+  height: 1px;
+  background: var(--ha-border-default);
+  content: "";
+}
+
+.bench-pick {
+  display: grid;
+  width: 16px;
+  height: 56px;
+  flex: none;
+  place-items: center;
+}
+
+.bench-history-row > .webui-lib-row {
+  min-width: 0;
+  flex: 1;
+  padding-inline: var(--ha-space-3) var(--ha-space-2);
+}
+
+.bench-history-row > .webui-lib-row::before {
+  content: none;
+}
+
+.bench-when {
+  flex: none;
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.bench-when[data-live] {
+  color: var(--ha-text-primary);
+}
+
+/* A batch: its head */
+.bench-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--ha-space-3) var(--ha-space-6);
+}
+
+.bench-head .webui-lib-title {
+  display: -webkit-box;
+  max-width: 860px;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.bench-actions {
+  display: flex;
+  flex: none;
+  gap: var(--ha-space-2);
+}
+
+.bench-prompt-toggle {
+  margin: var(--ha-space-1) 0 0 calc(-1 * var(--ha-space-2));
+}
+
+.bench-prompt-full {
+  display: grid;
+  gap: var(--ha-space-3);
+  margin: var(--ha-space-2) 0 0;
+  border-radius: var(--ha-radius-lg);
+  background: var(--ha-bg-sunken);
+  padding: var(--ha-space-3) var(--ha-space-4);
+  font-size: var(--ha-text-base);
+  line-height: var(--ha-leading-base);
+}
+
+.bench-prompt-full :is(dt, dd) {
+  margin: 0;
+}
+
+.bench-prompt-full dt {
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-sm);
+}
+
+.bench-prompt-full dd {
+  max-height: 240px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.bench-progress {
+  display: flex;
+  min-height: var(--ha-control-md);
+  align-items: center;
+  gap: var(--ha-space-2);
+  margin: var(--ha-space-3) 0 0;
+  font-size: var(--ha-text-base);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--ha-leading-base);
+}
+
+.bench-section-head {
+  display: flex;
+  min-height: var(--ha-control-md);
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ha-space-2);
+  margin: 22px 0 var(--ha-space-2);
+}
+
+.bench-section-title {
+  margin: 0;
+  font-size: var(--ha-text-lg);
+  font-weight: var(--ha-weight-semibold);
+  line-height: var(--ha-leading-lg);
+}
+
+.bench-section-note {
+  margin: 0;
+  color: var(--ha-text-secondary);
+  font-size: var(--ha-text-sm);
+  line-height: var(--ha-leading-sm);
+}
+
+/* Answers side by side: they scroll together with the page, and sideways when they do not fit. */
+.bench-answer-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ha-space-2);
+}
+
+.bench-answers {
+  display: grid;
+  grid-auto-columns: minmax(300px, 1fr);
+  grid-auto-flow: column;
+  gap: var(--ha-space-3);
+  border-radius: var(--ha-radius-lg);
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+}
+
+.bench-answer {
+  min-width: 0;
+  border-radius: var(--ha-radius-lg);
+  background: var(--ha-bg-surface);
+  scroll-snap-align: start;
+}
+
+.bench-answer-head {
+  display: grid;
+  border-bottom: 1px solid var(--ha-border-default);
+  padding: var(--ha-space-2) var(--ha-space-4);
+}
+
+.bench-answer-head > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bench-answer-head > .bench-model-name {
+  font-weight: var(--ha-weight-medium);
+}
+
+.bench-answer-body {
+  padding: var(--ha-space-3) var(--ha-space-4) var(--ha-space-4);
+  font-size: var(--ha-text-base);
+  overflow-wrap: anywhere;
+}
+
+.bench-answer-body[data-as="text"] {
+  white-space: pre-wrap;
+}
+
+.bench-answer-body[data-error] {
+  color: var(--ha-danger);
+  font-size: var(--ha-text-sm);
+  line-height: var(--ha-leading-sm);
+}
+
+.bench-answer-note {
+  padding-inline: var(--ha-space-4);
+}
+
+.bench-answer-raw {
+  margin: var(--ha-space-2) 0 0;
+  color: var(--ha-text-secondary);
+  font-family: var(--ha-font-mono);
+  font-size: var(--ha-text-xs);
+  white-space: pre-wrap;
+}
+
+/* Two batches: what each was asked, before their lines together. */
+.bench-settings {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: var(--ha-text-sm);
+  line-height: var(--ha-leading-sm);
+}
+
+.bench-settings :is(th, td) {
+  border-top: 1px solid var(--ha-border-default);
+  padding: var(--ha-space-2) var(--ha-space-3);
+  font-weight: var(--ha-weight-regular);
+  overflow-wrap: anywhere;
+  text-align: start;
+  vertical-align: top;
+}
+
+.bench-settings :is(th, td):first-child {
+  width: 148px;
+  padding-inline-start: var(--ha-space-4);
+  color: var(--ha-text-secondary);
+}
+
+.bench-settings .webui-lib-back {
+  margin: 0;
+  text-align: start;
+}
+
+.bench-settings thead :is(th, td) {
+  border-top: 0;
+}
+
+.bench-differs {
+  display: block;
+  color: var(--ha-warning);
+  font-size: var(--ha-text-xs);
+  font-weight: var(--ha-weight-regular);
+}
+
+.bench-settings tr[data-differs] > :first-child {
+  color: var(--ha-text-primary);
+  font-weight: var(--ha-weight-medium);
+}
+
+@container bench-page (max-width: 980px) {
+  .bench-home {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 719px) {
+  .bench-form {
+    padding: var(--ha-space-3);
+  }
+
+  .bench-run > .ui-button,
+  .bench-actions > .ui-button {
+    min-height: var(--ha-control-xl);
+  }
+
+  .bench-model > .ui-value,
+  .bench-prompt-toggle,
+  .bench-add {
+    min-height: var(--ha-control-xl);
+  }
+
+  .bench-model > .ui-button,
+  .bench-history-row > .ui-button {
+    --btn-icon-size: var(--ha-control-xl);
+  }
+
+  /* The press area of the box is the row's whole left end. */
+  .bench-pick {
+    width: 40px;
+    margin-inline-start: calc(-1 * var(--ha-space-3));
+  }
+
+  .bench-history-row > .webui-lib-row {
+    padding-inline-start: 0;
+  }
+
+  .bench-head {
+    flex-direction: column;
+  }
+
+  .bench-actions {
+    width: 100%;
+  }
+
+  .bench-actions > .ui-button {
+    flex: 1;
+  }
+
+  .bench-answers {
+    grid-auto-columns: min(300px, 82%);
+  }
+
+  .bench-answer-tools .genui-tab {
+    min-height: 34px;
+    padding-inline: var(--ha-space-3);
+  }
+
+  .bench-settings :is(th, td):first-child {
+    width: 88px;
+    padding-inline-start: var(--ha-space-3);
+  }
+}

@@ -8,7 +8,7 @@
 //
 // Callers: `Settings.tsx` renders `ModelsPage` in its Models section; `BotForm.tsx` uses `modelLines` and `levelText`.
 import type { JSX } from "@solidjs/web";
-import { createEffect, createSignal, onCleanup } from "solid-js";
+import { createEffect, createSignal, onCleanup, Show } from "solid-js";
 import type { ChatApiDeps } from "./api";
 import { fetchModels, type ModelsAction, type ModelsSnapshot, putModels, SessionExpired } from "./modelsApi";
 import { type Locale, ourText, type TextKey } from "./text";
@@ -137,9 +137,24 @@ function Groups(props: {
   status: Record<string, RowStatus>;
   onAction: Act;
   onReload: () => void;
+  onMeasure?: (id: string) => void;
 }) {
   const t = (key: TextKey, values?: Record<string, string | number>) => ourText(props.locale, key, values);
   const m = () => props.models;
+  /** "Measure" opens the Workbench for a model it offers (k-bench-2); it sends nothing. */
+  const measure = (model: string | null) => (
+    <Show when={props.onMeasure !== undefined && model !== null && m().self.options.includes(model)}>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        aria-label={t("bench.measureOf", { name: modelLines(model ?? "").name })}
+        onClick={() => props.onMeasure?.(model ?? "")}
+      >
+        {t("bench.measure")}
+      </Button>
+    </Show>
+  );
   const busy = (key: string) => props.status[key]?.kind === "saving";
   const thinking = (layer: "controller" | "self" | "mouth", value: string) => (
     <ValuePicker
@@ -191,6 +206,7 @@ function Groups(props: {
             "models.controller",
             "models.controller.hint",
             <>
+              {measure(id(m().controller))}
               {pick("controller", id(m().controller), m().controller.options)}
               {thinking("controller", m().controller.thinking)}
             </>,
@@ -200,6 +216,7 @@ function Groups(props: {
             "models.self",
             "models.self.hint",
             <>
+              {measure(m().self.model)}
               <ValuePicker
                 class="models-value"
                 label={t("models.self")}
@@ -226,6 +243,7 @@ function Groups(props: {
                 disabled={busy("mouth_enabled")}
                 onChange={(enabled) => props.onAction("mouth_enabled", { target: "mouth_enabled", enabled }, () => {})}
               />
+              {measure(id(m().mouth))}
               {pick("mouth", id(m().mouth), m().mouth.options)}
               {thinking("mouth", m().mouth.thinking)}
             </>,
@@ -234,16 +252,19 @@ function Groups(props: {
             "judge",
             "models.judge",
             "models.judge.hint",
-            <ValuePicker
-              class="models-value"
-              label={t("models.judge")}
-              value={m().judge.model}
-              options={m().judge.options}
-              text={(option) => (option === "off" ? t("models.judge.off") : option)}
-              lines={(option) => (option === "off" ? { name: t("models.judge.off") } : modelLines(option))}
-              disabled={busy("judge")}
-              onPick={(next, revert) => props.onAction("judge", { target: "judge", model: next }, revert)}
-            />,
+            <>
+              {measure(m().judge.model)}
+              <ValuePicker
+                class="models-value"
+                label={t("models.judge")}
+                value={m().judge.model}
+                options={m().judge.options}
+                text={(option) => (option === "off" ? t("models.judge.off") : option)}
+                lines={(option) => (option === "off" ? { name: t("models.judge.off") } : modelLines(option))}
+                disabled={busy("judge")}
+                onPick={(next, revert) => props.onAction("judge", { target: "judge", model: next }, revert)}
+              />
+            </>,
           )}
         </ItemGroup>
       </section>
@@ -254,9 +275,20 @@ function Groups(props: {
             "task",
             "models.task",
             m().task.editable ? "models.task.hint" : "models.task.fixed",
-            pick("task", m().task.editable ? m().task.model : m().task.kind, m().task.options, !m().task.editable),
+            <>
+              {measure(m().task.editable ? m().task.model : null)}
+              {pick("task", m().task.editable ? m().task.model : m().task.kind, m().task.options, !m().task.editable)}
+            </>,
           )}
-          {row("vision", "models.vision", null, pick("vision", m().vision.model, m().vision.options))}
+          {row(
+            "vision",
+            "models.vision",
+            null,
+            <>
+              {measure(m().vision.model)}
+              {pick("vision", m().vision.model, m().vision.options)}
+            </>,
+          )}
           {row("stt", "models.stt", null, pick("stt", id(m().stt), m().stt.options))}
           {row("tts", "models.tts", null, pick("tts", id(m().tts), m().tts.options))}
         </ItemGroup>
@@ -329,6 +361,7 @@ export function ModelsView(props: {
   onAction: Act;
   onRetry: () => void;
   onReload: () => void;
+  onMeasure?: (id: string) => void;
 }) {
   const t = (key: TextKey, values?: Record<string, string>) => ourText(props.locale, key, values);
   const state = () => props.state;
@@ -376,6 +409,7 @@ export function ModelsView(props: {
             status={props.status}
             onAction={props.onAction}
             onReload={props.onReload}
+            onMeasure={props.onMeasure}
           />
         );
       })()}
@@ -383,7 +417,12 @@ export function ModelsView(props: {
   );
 }
 
-export function ModelsPage(props: { locale: Locale; deps: ChatApiDeps; reads: number }) {
+export function ModelsPage(props: {
+  locale: Locale;
+  deps: ChatApiDeps;
+  reads: number;
+  onMeasure?: (id: string) => void;
+}) {
   const [state, setState] = createSignal<ModelsState>({ kind: "loading" });
   const [status, setStatus] = createSignal<Record<string, RowStatus>>({});
   const timers = new Set<ReturnType<typeof setTimeout>>();
@@ -443,6 +482,7 @@ export function ModelsPage(props: { locale: Locale; deps: ChatApiDeps; reads: nu
       onAction={act}
       onRetry={load}
       onReload={() => window.location.reload()}
+      onMeasure={props.onMeasure}
     />
   );
 }

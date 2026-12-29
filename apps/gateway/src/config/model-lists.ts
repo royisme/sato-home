@@ -22,6 +22,8 @@ magpie minimax-cn/MiniMax-M3 1M 524.3K yes yes`;
 export const STT_MODELS = [
   { provider: "elevenlabs", model: "scribe_v3_live" },
   { provider: "google", model: "gemini-3.5-transcribe-live" },
+  // The local Cohere ASR service (`voice/stt-local-cohere.ts`); appended so [0] and [1] stay the defaults.
+  { provider: "cohere-local", model: "cohere-transcribe-2.0" },
 ] as const;
 
 /** One STT and one TTS provider+model, also used by the controller's pair switch. */
@@ -49,6 +51,11 @@ export const VOICE_PAIRS: VoicePair[] = [
     // (`voice/tts-omnivoice.ts`), not a config field.
     stt: STT_MODELS[1],
     tts: { provider: "omnivoice", model: "omnivoice" },
+  },
+  {
+    // Local Breeze TTS 2 (`voice/tts-local-breeze.ts`); a sentence it cannot start goes down the chain.
+    stt: STT_MODELS[1],
+    tts: { provider: "breeze-local", model: "breeze-tts-2-q3-q4-offloadte" },
   },
 ];
 

@@ -285,6 +285,7 @@ export function createPiModelsStore(deps: PiModelsStoreDeps) {
       ...(strong === undefined ? [] : [["controller.strong", strong.provider, strong.model] as [string, string, string]]),
       ["controller.mouth", config.controller.mouth.provider, config.controller.mouth.model],
       path("task.defaultModel", config.task.defaultModel),
+      ...(config.task.canaryModel === undefined ? [] : [path("task.canaryModel", config.task.canaryModel)]),
       ...ROLE_NAMES.map((role) => path(`roles.${role}.model`, config.roles[role].model)),
     ];
     return named.flatMap(([setting, provider, model]) => (provider === name && (id === undefined || model === id) ? [setting] : []));

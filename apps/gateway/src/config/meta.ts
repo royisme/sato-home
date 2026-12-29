@@ -44,6 +44,7 @@ export const configMeta = {
   task: { group: "task", risk: "normal", telegram: true },
   "task.agyModel": { group: "task", risk: "normal", telegram: true },
   "task.defaultModel": { group: "task", risk: "normal", telegram: true },
+  "task.canaryModel": { group: "task", risk: "normal", telegram: true },
   "controller.allowlist": { group: "controller", risk: "normal", telegram: true },
   "task.allowlist": { group: "task", risk: "normal", telegram: true },
   roles: { group: "roles", risk: "normal", telegram: true },

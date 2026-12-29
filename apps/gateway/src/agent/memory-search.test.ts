@@ -33,7 +33,7 @@ async function fixture() {
   const actions = createMemoryActions({
     label: (conv: string) => threadNames.has(conv) ? `thread:${threadNames.get(conv)}` : conv,
     convOf: (id) => convs.get(Number(id)),
-    personaDir, runDir: root, database: db.database, timeZone: ZONE, envValues: [], now: () => new Date(NOW),
+    personaDir, runDir: root, database: db.database, timeZone: ZONE, envValues: () => [], now: () => new Date(NOW),
     onStage: (stage, fields) => { stages.push({ stage, fields }); },
   });
   // Tool calls carry a conversation id; these stand for page, self and the thread made by `thread`.

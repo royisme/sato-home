@@ -120,7 +120,7 @@ an extension and installed on the registry in `wiring/tasks.ts`; the library is 
   fields object of names, ids and numbers (E1-E2). Examples: `ops/prompt-record.ts:16`,
   `wiring/base.ts:21`, `agent/recent-notes.ts:108`.
 - A line from the scopes of `ops/log.ts:20` is mirrored, scrubbed, to
-  `logs/gateway-<date>.ndjson` under the gateway's data directory (`ops/log.ts:176-186`); a `taskId`
+  `logs/gateway-<date>.ndjson` under the gateway's data directory (`ops/log.ts:164-182`); a `taskId`
   or `task` field is hoisted before the scrub so lines group by task.
 - A module that logs takes `onStage?: Stage` as a dependency; a test passes its own.
 
@@ -148,8 +148,8 @@ an extension and installed on the registry in `wiring/tasks.ts`; the library is 
 
 | Need | Use |
 | --- | --- |
-| Remove secrets before a write | `scrubSecrets`, `envSecretValues` (`agent/memory.ts:121`, `agent/memory.ts:66`) (D7-D8) |
-| Refuse text that holds a secret | `scanSecrets` (`agent/memory.ts:101`) |
+| Remove secrets before a write | `scrubSecrets`, `envSecretValues` (the secret env keys, the shared keys and the provider keys) (`agent/memory.ts:143`, `agent/memory.ts:71`) (D7-D8) |
+| Refuse text that holds a secret | `scanSecrets` (`agent/memory.ts:123`) |
 | A fixed line in the owner's language | `t(lang, key, params)` (`i18n/catalog.ts:38`), through the channel's table |
 | The agent's home; the gateway's data directory | `workspaceRoot()` (`config.ts:30`); `homeDir()` (`config/store.ts:16`) |
 | Replace a whole file safely | `writeAtomic` (`config/store.ts:25`) |
@@ -158,8 +158,58 @@ an extension and installed on the registry in `wiring/tasks.ts`; the library is 
 
 - A LiveKit client joins the room `page` using a short-lived token fetched from
   `GET /voice/token?token=<page-token>` (`channels/page/gateway.ts`, `k-lkpage-2`). The LiveKit page
-  `apps/web` is removed (r-webdrop-1); the built-in `channels/page/page.html` at `/` sends PCM over the page WebSocket.
+  `apps/web` is removed (r-webdrop-1). The built-in voice debug page (`channels/page/page.html`) at `/voice/` sends PCM over the page WebSocket.
 - Audio (`echoCancellation: true`, `noiseSuppression: true`, `autoGainControl: false`),
   `lk.transcription` streams, and `ha.interrupt` (`"stop"`) flow through that LiveKit room; the
   page WebSocket carries JSON state snapshots, `client_state` (`audioContextState: "closed"`), and
   control messages only.
+
+## 11. The page's artifacts
+
+`channels/page/artifacts.ts` serves three read-only, uncacheable GET routes behind the same token,
+Origin and Host checks as `/api/workspace/` (k-artifacts-1). `wiring/channels.ts` passes the run
+directory, SQLite adapter, thread names and key values through the voice loop to the gateway.
+
+- `/api/artifacts?conv=<key>` lists widgets and files named by every task `result` event and every
+  `agent_said` row, newest first, with `{ items, truncated }` and at most 500 items. `conv` is a plain
+  comparison against the stored value before namings merge; empty means no filter, and an unknown
+  value gives an empty list. Each file appears once by real path: the latest naming gives `at` and
+  `conv`, and the latest task naming keeps `task`. Uploads, secret-like paths, the persona directory
+  and the skill library are excluded by real path.
+- `/api/artifacts/widget?seq=<n>` reads the journal row's `ChatWidget` by sequence.
+- `/api/artifacts/text?path=<absolute path>` previews up to 1 MiB of UTF-8 text as
+  `{ name, bytes, truncated, content }`. It runs the same scan without `conv` before the 500 cut and
+  opens only a listed real path; anything else is 404. Titles, task objectives and text are scrubbed
+  of the owner's keys.
+
+The shared file rule is `checked` in `page-files.ts` plus `isSecretPath` in `agent/deliverables.ts`.
+`/api/conversations/file` serves pictures, audio and downloads, refusing secret paths with 403.
+`bytes=a-b`, `bytes=a-` and `bytes=-n` return 206 with `Content-Range` and the range's
+`Content-Length`; an out-of-file start returns 416 with `Content-Range: bytes */<size>`; other
+`Range` forms are ignored (200). 200 and 206 carry `Accept-Ranges: bytes`.
+
+## 12. Workbench measurements
+
+`channels/page/bench.ts` serves `/api/bench/batches` behind the same Host, Origin and token checks as
+`/api/models`. Every answer uses `Cache-Control: no-store`. The picker uses `self.options` and
+`thinkingLevels` from `GET /api/models`.
+
+- `POST /api/bench/batches` takes `{ system?, prompt, models: [{ provider, model, thinking }], maxTokens?, repeats }`.
+  A `201` returns the new batch. The body limit is 4 MiB. Another active batch yields `409`.
+- `GET /api/bench/batches` returns an array, newest first, with a 200-character prompt preview and run summaries.
+  `GET /api/bench/batches/<id>` returns the complete batch and the answers recorded so far.
+- `POST /api/bench/batches/<id>/stop` signals cancellation and returns `202`. Read the batch to see the
+  final status and partial answers. `DELETE /api/bench/batches/<id>` removes an ended batch with `204`.
+  Deletion of an active batch yields `409`.
+
+`ops/bench-run.ts` uses the controller registry and writes prompt records with kind `bench`. Providers
+receive the system and prompt exactly as typed. Saved text replaces literal keys of at least eight
+characters with `[secret]`, longest first. This rule leaves provider and model names intact. Errors and
+prompt records also use `scrubSecrets`.
+
+Each provider runs in its own sequence. Run order follows completion, with `modelIndex` (zero-based) and
+`repeat` (one-based) identifying each run. Queued calls that never start have no run entry. Times are
+milliseconds and rates are per second. `basis` is `answer` or `with-thinking` when `answerTps` is available.
+Otherwise `answerTpsReason` is `usage_not_reported`, `too_few_text_pieces`, `span_too_short` or
+`output_not_above_reasoning`. `overallTps` and the fallback `charsPerSecond` use the full stream duration.
+`ops/bench-store.ts` writes to `ha_bench`. An open row without a live runner reads as `stopped` after restart.

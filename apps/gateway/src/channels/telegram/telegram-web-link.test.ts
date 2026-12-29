@@ -10,7 +10,9 @@ import { createJournal } from "../../coordinator/journal";
 import { createThreads } from "../../coordinator/threads";
 import { openDb, type OpenedDb } from "../../db/open";
 import type { Transcript } from "../../voice/stt";
+import { convOfHash } from "../../../../webui/src/route";
 import { startTelegramChannel } from "./telegram-channel";
+import { createTopics } from "./telegram-topics";
 
 const tempDirs: string[] = [];
 const servers: { stop(close?: boolean): void }[] = [];
@@ -22,13 +24,18 @@ afterEach(async () => {
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-test("Telegram /web sends the single-use sign-in URL with link_preview_options disabled and omits the URL from the journal and stage logs", async () => {
+test.each([false, true])("Telegram /web links to the right room (in topic=%s) and keeps the sign-in URL out of previews and logs", async (inTopic) => {
   const db = await openDb(":memory:");
   opened.push(db);
   const dir = mkdtempSync(join(tmpdir(), "ha-tg-web-"));
   tempDirs.push(dir);
   const journal = createJournal(db.database, () => Date.now());
   const threads = createThreads(db.database);
+  const thread = await db.database.transaction((tx) => threads.open("Build log", tx));
+  thread.apply();
+  const topic = 42;
+  await createTopics({ database: db.database, threads }).bind(thread.conv, topic);
+  const nextPaths: (string | undefined)[] = [];
   const sentMessages: Record<string, unknown>[] = [];
   const journaledTexts: string[] = [];
   const stages: [string, Record<string, unknown> | undefined][] = [];
@@ -40,7 +47,7 @@ test("Telegram /web sends the single-use sign-in URL with link_preview_options d
     async fetch(req) {
       const url = new URL(req.url);
       if (url.pathname.endsWith("/getMe")) {
-        return Response.json({ ok: true, result: { id: 1, is_bot: true, first_name: "Bot", has_topics_enabled: false } });
+        return Response.json({ ok: true, result: { id: 1, is_bot: true, first_name: "Bot", has_topics_enabled: true } });
       }
       if (url.pathname.endsWith("/setMyCommands")) {
         return Response.json({ ok: true, result: true });
@@ -58,7 +65,10 @@ test("Telegram /web sends the single-use sign-in URL with link_preview_options d
             result: [
               {
                 update_id: 1,
-                message: { message_id: 10, date: 1_700_000_000, chat: { id: 4242, type: "private" }, text: "/web" },
+                message: {
+                  message_id: 10, date: 1_700_000_000, chat: { id: 4242, type: "private" }, text: "/web",
+                  ...(inTopic ? { is_topic_message: true, message_thread_id: topic } : {}),
+                },
               },
             ],
           });
@@ -71,7 +81,7 @@ test("Telegram /web sends the single-use sign-in URL with link_preview_options d
   });
   servers.push(fakeBotApi);
 
-  const magicLink = "https://mac.tailnet.ts.net:8787/auth/magic?code=secret-magic-code-123&next=%2Fchat%2F";
+  const magicLink = "https://mac.tailnet.ts.net:8787/auth/magic?code=secret-magic-code-123";
   const channel = startTelegramChannel({
     env: { TELEGRAM_BOT_TOKEN: "12345:fake-bot-token", TELEGRAM_CHAT_ID: "4242" },
     baseUrl: `http://127.0.0.1:${fakeBotApi.port}`,
@@ -112,7 +122,10 @@ test("Telegram /web sends the single-use sign-in URL with link_preview_options d
     language: "en",
     voiceNoteReply: () => "text",
     saveVoiceNoteReply: () => {},
-    issueWebLink: () => magicLink,
+    issueWebLink: (nextPath) => {
+      nextPaths.push(nextPath);
+      return magicLink;
+    },
     onStage: (s, f) => stages.push([s, f]),
   });
 
@@ -124,6 +137,10 @@ test("Telegram /web sends the single-use sign-in URL with link_preview_options d
       await new Promise((r) => setTimeout(r, 20));
     }
     expect(sentMessages).toHaveLength(1);
+    expect(nextPaths).toEqual([inTopic ? `/webui/#/${encodeURIComponent(thread.conv)}` : "/webui/"]);
+    const nextUrl = new URL(nextPaths[0]!, magicLink);
+    expect(convOfHash(nextUrl.hash)).toBe(inTopic ? thread.conv : null);
+    expect(sentMessages[0]!.message_thread_id).toBe(inTopic ? topic : undefined);
     expect(String(sentMessages[0]!.text)).toContain(magicLink);
     expect(sentMessages[0]!.link_preview_options).toEqual({ is_disabled: true });
 

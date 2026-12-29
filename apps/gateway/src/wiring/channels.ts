@@ -9,6 +9,7 @@ import { refreshLiveConfig, saveConfig, homeDir } from "../config/store";
 import { resolveKey } from "../config/env-store";
 import { SEARCH_MODEL } from "../agent/web-tools";
 import { promptCalls } from "../ops/prompt-record";
+import { createBench } from "../ops/bench-run";
 import { localStamp } from "../ops/wake";
 import { probeBlock } from "../ops/provider-probes";
 import { startTelegramChannel } from "../channels/telegram/telegram-channel";
@@ -22,7 +23,6 @@ import { createProvidersDoor } from "../channels/page/providers";
 import { createPageFiles } from "../channels/page/page-files";
 import { capabilitySummary } from "../channels/page/workdesk";
 import { historyChars } from "../controller/context";
-import { envSecretValues } from "../agent/memory";
 import { membersOf } from "../agent/persona";
 import { skillLibraryRoot } from "../agent/skill-loop";
 import { createInputDoor } from "../coordinator/input-door";
@@ -39,7 +39,7 @@ import type { Turns } from "./controller";
 const TELEGRAM_SEEN = ".local/telegram-updates.json";
 
 export function wireChannels(base: Base, tasks: Tasks, main: Main, jobs: Jobs, turns: Turns) {
-  const { logStage, env, choice, catalog, known, shared } = base;
+  const { logStage, env, choice, catalog, known, secretValues } = base;
   const { db, journal, real, controller, imageRefs, featuresDir, toolCatalog, threads, personaDir, piModels, settings } =
     tasks;
   const { conversation } = main;
@@ -54,6 +54,12 @@ export function wireChannels(base: Base, tasks: Tasks, main: Main, jobs: Jobs, t
     // A space's rename (k-spaceid-1): its file in the persona directory, and one `self` input through the notifier.
     spaces: { personaDir, notifier: real.notifier, announce: (row) => controller.announce?.(row), onStage: createStageLog("channels/page/page-spaces.ts") },
   });
+  // The model door already passes through the voice loop to the HTTP gateway.
+  const modelDoor = {
+    choice, catalog, defaultSearchModel: SEARCH_MODEL, hasKey: (key: string) => resolveKey(key) !== undefined,
+    reviewer: () => settings().reviewer,
+    bench: createBench({ database: db.database, models: base.models, promptDir: homeDir(), secretValues }),
+  };
   const loop = startVoiceLoop({
     ...device, livekit: env,
     health: health === undefined ? undefined : () => health.report(),
@@ -80,7 +86,7 @@ export function wireChannels(base: Base, tasks: Tasks, main: Main, jobs: Jobs, t
     bots: createBotsDoor({
       personaDir, threads, known, models: () => choice.mindChoices(),
       controller: () => choice.controller(), switchController: (provider, model) => choice.switchController(provider, model),
-      envValues: envSecretValues(env, shared.keys),
+      envValues: secretValues,
       now: () => Date.now(), onStage: createStageLog("channels/page/bots.ts"),
     }),
     // The owner's read-only library routes (k-libread-1): routines, memory files and skills, beside the bots door.
@@ -101,16 +107,17 @@ export function wireChannels(base: Base, tasks: Tasks, main: Main, jobs: Jobs, t
     // The page's questions door (evo-a2): its answer is the claim a Telegram tap makes, with `via: "page"`.
     questions: { database: db.database, questions: real.questions, now: () => Date.now() },
     // A task's read-only tool stream (k-execstream-1): summaries scrubbed of the owner's keys, read per request.
-    taskStream: { database: db.database, envValues: () => envSecretValues(env, shared.keys), now: () => Date.now() },
+    taskStream: { database: db.database, envValues: secretValues, now: () => Date.now() },
     // A space's read-only files, diff and tasks (k-webui-artifact-1), confined to its folder and scrubbed of the owner's keys.
     workspace: { runDir: config.workspace.root, database: db.database, addressable: conversations.addressable,
-      nameOf: threads.nameOf, envValues: () => envSecretValues(env, shared.keys) },
+      nameOf: threads.nameOf, envValues: secretValues },
+    // The agent's named work across every conversation (k-artifacts-1).
+    artifacts: { runDir: config.workspace.root, database: db.database, nameOf: threads.nameOf,
+      envValues: secretValues },
     // The palette's read-only search and the owner-only capability status (k-webui-workdesk-1): facts, never a key or argv.
-    workdesk: { runDir: config.workspace.root, personaDir, database: db.database, envValues: () => envSecretValues(env, shared.keys),
+    workdesk: { runDir: config.workspace.root, personaDir, database: db.database, envValues: secretValues,
       capabilities: () => capabilitySummary(settings(), (key) => resolveKey(key) !== undefined) },
-    // The owner's model routes (k-models-control-1): every switch goes through the holder; the reviewer chain is read-only.
-    models: { choice, catalog, defaultSearchModel: SEARCH_MODEL, hasKey: (key) => resolveKey(key) !== undefined,
-      reviewer: () => settings().reviewer },
+    models: modelDoor,
     doorTokenHome: homeDir(),
     webAuth: {
       bind: () => settings().web.bind,
@@ -133,7 +140,7 @@ export function wireChannels(base: Base, tasks: Tasks, main: Main, jobs: Jobs, t
   const telegramChannel = startTelegramChannel({
     env,
     controller: real.controller,
-    envValues: () => envSecretValues(env, shared.keys),
+    envValues: secretValues,
     // The task's own questions (s-ask-2): the card the bridge sends and the `ch:` taps it takes.
     questions: real.questions,
     // The one fact that crosses the channels: a tap closes the page's spoken window on it (s-tg-3).

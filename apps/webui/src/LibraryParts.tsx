@@ -2,13 +2,13 @@
 // scrolling column, detail back link, card rows (interactive with chevron or static wrapping),
 // dashed empty/gone panel, markdown document card, and loading/error states.
 //
-// Callers: `RoutinesPage.tsx`, `MemoryPage.tsx`, `SkillsPage.tsx`.
+// Callers: `RoutinesPage.tsx`, `MemoryPage.tsx`, `SkillsPage.tsx` and `artifacts/` (k-artifacts-2).
 import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
 import { MarkdownMessageText } from "./conversation/MarkdownMessageText";
 import { InlineError } from "./InlineError";
 import { type Locale, ourText } from "./text";
-import { ChevronLeft, ChevronRight } from "./ui";
+import { Button, ChevronLeft, ChevronRight } from "./ui";
 import "./library.css";
 
 const ignore = (): void => undefined;
@@ -21,10 +21,19 @@ const openLink = (url: string): void => {
 /** Readable error reason from an unknown caught value. */
 export const reasonOf = (caught: unknown): string => (caught instanceof Error ? caught.message : String(caught));
 
-/** Scrolling page wrapper with optional top-left back link (detail view) and centred 720 px column. */
-export function LibraryPageShell(props: { back?: { label: string; onClick: () => void }; children: JSX.Element }) {
+/**
+ * Scrolling page wrapper with optional top-left back link (detail view) and centred 720 px column. A page may add
+ * its own class, give the column another, and name its view.
+ */
+export function LibraryPageShell(props: {
+  back?: { label: string; onClick: () => void };
+  class?: string;
+  columnClass?: string;
+  view?: string;
+  children: JSX.Element;
+}) {
   return (
-    <main class="webui-lib-page" data-view={props.back ? "detail" : "list"}>
+    <main class={["webui-lib-page", props.class]} data-view={props.view ?? (props.back ? "detail" : "list")}>
       <Show when={props.back}>
         {(back) => (
           <div class="webui-lib-back-bar">
@@ -35,7 +44,7 @@ export function LibraryPageShell(props: { back?: { label: string; onClick: () =>
           </div>
         )}
       </Show>
-      <div class="webui-lib-column">{props.children}</div>
+      <div class={props.columnClass ?? "webui-lib-column"}>{props.children}</div>
     </main>
   );
 }
@@ -93,12 +102,23 @@ export function LibraryStaticRow(props: { label: string; value: string }) {
 }
 
 /** Dashed empty or gone state panel (column width, centred title and muted line). */
-export function LibraryEmptyPanel(props: { title: string; body?: string }) {
+export function LibraryEmptyPanel(props: {
+  title: string;
+  body?: string;
+  action?: { label: string; onClick: () => void };
+}) {
   return (
     <div class="webui-lib-empty">
       <p class="webui-lib-empty-title">{props.title}</p>
       <Show when={props.body !== undefined && props.body !== ""}>
         <p class="webui-lib-empty-body">{props.body}</p>
+      </Show>
+      <Show when={props.action}>
+        {(action) => (
+          <Button variant="outline" size="sm" onClick={() => action().onClick()}>
+            {action().label}
+          </Button>
+        )}
       </Show>
     </div>
   );

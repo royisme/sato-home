@@ -9,7 +9,7 @@ import { openConversation } from "../agent/conversation";
 import { withFallbackModel } from "../agent/pi-providers";
 import { CONTROLLER_CHOICES } from "../config/model-lists";
 import { createHandoffNote } from "../agent/handoff-note";
-import { createMemoryActions, envSecretValues } from "../agent/memory";
+import { createMemoryActions } from "../agent/memory";
 import { readOpenNotes, type OpenNotes } from "../agent/open-notes";
 import { HOST_PREFIX } from "../agent/persona";
 import { config } from "../config";
@@ -19,7 +19,7 @@ import type { Base } from "./base";
 import type { Tasks } from "./tasks";
 
 export async function openMain(base: Base, tasks: Tasks) {
-  const { logStage, env, shared, models, choice } = base;
+  const { logStage, models, choice, secretValues } = base;
   const { db, journal, threads, registry, controller, host, personaDir } = tasks;
   const handoffNote = createHandoffNote(db.database, controller);
   const conversation = await openConversation({
@@ -70,7 +70,7 @@ export async function openMain(base: Base, tasks: Tasks) {
     label: threads.label,
     // k-ftssearch-1: a search's default scope follows the conversation of the call.
     convOf: (id) => threads.convOf(id),
-    envValues: envSecretValues(env, shared.keys),
+    envValues: secretValues,
     refreshOpenNotes,
     // A refusal logs the pattern's name here and nowhere the model can see (RULES: no keys in logs).
     onStage: createStageLog("agent/memory.ts"),

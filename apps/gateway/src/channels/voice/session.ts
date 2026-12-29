@@ -11,7 +11,6 @@
 // Callers: `channels/voice/wire.ts` and tests.
 
 import { initializeLogger, stt, tokenize, tts, voice, type VAD } from "@livekit/agents";
-import { VAD as SileroVAD } from "@livekit/agents-plugin-silero";
 import { Room, RoomEvent, TrackKind, TrackPublishOptions, TrackSource } from "@livekit/rtc-node";
 import { AccessToken } from "livekit-server-sdk";
 import type { DeliveryPort, StandbyCause } from "../../coordinator/delivery";
@@ -27,6 +26,8 @@ import { createSpeechRate } from "./heard-part";
 import { MediaOutput, type DeviceSound } from "./media-output";
 import { presenceOutput } from "./page-output";
 import { bindReports, errMessage, type RoomBoard } from "./room-reports";
+import { loadSileroVad } from "./silero-vad";
+import { loadTextEouIfAvailable, type TextTurnDetector } from "./text-eou";
 import { HomeSTT, HomeTTS } from "./speech-plugins";
 
 export const AGENT_IDENTITY = "homeagent";
@@ -40,10 +41,17 @@ let loggerInitialized = false;
 let vadPromise: Promise<VAD> | undefined;
 
 function loadVad(): Promise<VAD> {
-  return (vadPromise ??= SileroVAD.load().catch((error: unknown) => {
+  return (vadPromise ??= loadSileroVad().catch((error: unknown) => {
     vadPromise = undefined;
     throw error;
   }));
+}
+
+let turnDetectorPromise: Promise<TextTurnDetector | undefined> | undefined;
+
+// The text end-of-turn model is optional: when its files are absent every room keeps VAD-only endpointing.
+function loadTurnDetector(onStage: Stage): Promise<TextTurnDetector | undefined> {
+  return (turnDetectorPromise ??= loadTextEouIfAvailable({}, onStage));
 }
 
 export type DeviceVoiceEnv = Partial<
@@ -232,7 +240,7 @@ export function startVoiceRoom(deps: VoiceRoomDeps): DeviceVoiceChannel | undefi
 
   const connectOnce = async (attempt: number, onConnected: () => void): Promise<void> => {
     deps.onStage("voice_room_connecting", { room: roomName, attempt });
-    const vad = await loadVad();
+    const [vad, turnDetection] = await Promise.all([loadVad(), loadTurnDetector(deps.onStage)]);
     if (stopped) return;
 
     const token = await createRoomToken(roomName, apiKey, apiSecret);
@@ -259,6 +267,7 @@ export function startVoiceRoom(deps: VoiceRoomDeps): DeviceVoiceChannel | undefi
       ttsTextTransforms: null,
       ttsReadIdleTimeout: SPEECH_IDLE_MS,
       forwardAudioIdleTimeout: SPEECH_IDLE_MS,
+      ...(turnDetection ? { turnHandling: { turnDetection } } : {}),
     });
     session.on(voice.AgentSessionEventTypes.Error, (ev) => {
       deps.onStage("voice_session_error", { message: errMessage(ev.error) });

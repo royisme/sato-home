@@ -1,7 +1,8 @@
 // Own discovered-model picker (k-webui-own): a collapsible panel over the models a provider probe
 // found, with search filtering, select/clear-all over the visible rows, and Escape to close.
 //
-// Callers: `ProviderPage.tsx` opens it after a successful probe and applies toggles to its form.
+// Callers: `ProviderPage.tsx` opens it after a successful probe and applies toggles to its form; the Workbench's
+// form (`bench/BenchForm.tsx`) picks its models with it.
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { Button, Checkbox, Input, useText, X } from "../ui";
 
@@ -14,13 +15,17 @@ export type FoundModelPickerProps = {
   mount?: HTMLElement;
   onOpenChange: (open: boolean) => void;
   onToggle: (model: { id: string }, checked: boolean) => void;
-  onToggleAll: (models: readonly { id: string }[], checked: boolean) => void;
+  /** Without it the panel has no "Select all" and "Clear all". */
+  onToggleAll?: (models: readonly { id: string }[], checked: boolean) => void;
+  /** The button's and the panel's words; "{count} models found" without it. */
+  label?: string;
 };
 
 export function FoundModelPicker(props: FoundModelPickerProps) {
   const { t, locale } = useText();
   const selectAllLabel = () => (locale === "zh" ? "全选" : "Select all");
   const clearAllLabel = () => (locale === "zh" ? "清空" : "Clear all");
+  const label = () => props.label ?? t("customProvider.discovery.found", { count: props.models.length });
   const [query, setQuery] = createSignal("");
   const filtered = createMemo(() => {
     const needle = query().trim().toLowerCase();
@@ -44,13 +49,13 @@ export function FoundModelPicker(props: FoundModelPickerProps) {
         aria-expanded={props.open ? "true" : "false"}
         onClick={() => (props.open ? close() : props.onOpenChange(true))}
       >
-        {t("customProvider.discovery.found", { count: props.models.length })}
+        {label()}
       </Button>
       <Show when={props.open}>
         <div
           class="ha-model-picker-panel"
           role="dialog"
-          aria-label={t("customProvider.discovery.found", { count: props.models.length })}
+          aria-label={label()}
           onKeyDown={(event) => {
             if (event.key === "Escape") {
               event.preventDefault();
@@ -72,26 +77,28 @@ export function FoundModelPicker(props: FoundModelPickerProps) {
               <X aria-hidden="true" />
             </Button>
           </div>
-          <div class="ha-model-picker-actions">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={props.busy === true || filtered().length === 0 || allVisibleListed()}
-              onClick={() => props.onToggleAll(filtered(), true)}
-            >
-              {selectAllLabel()}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={props.busy === true || filtered().length === 0 || !filtered().some((m) => props.listed(m.id))}
-              onClick={() => props.onToggleAll(filtered(), false)}
-            >
-              {clearAllLabel()}
-            </Button>
-          </div>
+          <Show when={props.onToggleAll !== undefined}>
+            <div class="ha-model-picker-actions">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={props.busy === true || filtered().length === 0 || allVisibleListed()}
+                onClick={() => props.onToggleAll?.(filtered(), true)}
+              >
+                {selectAllLabel()}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={props.busy === true || filtered().length === 0 || !filtered().some((m) => props.listed(m.id))}
+                onClick={() => props.onToggleAll?.(filtered(), false)}
+              >
+                {clearAllLabel()}
+              </Button>
+            </div>
+          </Show>
           <div class="ha-model-picker-list">
             <Show
               when={filtered().length > 0}

@@ -27,6 +27,7 @@ import {
   NOTE_CAP,
   readMemory,
   scanSecrets,
+  scrubSecrets,
 } from "./memory";
 
 /** A persona directory with an empty `memory/` in it; the caller removes the root. */
@@ -69,7 +70,7 @@ test("scanSecrets names the pattern a text matches and passes ordinary text", ()
     ["assignment", "GEMINI_API_KEY = abcdefgh1234", "key assignment"],
     ["assignment lower", "token: abcdefgh1234", "key assignment"],
     ["password", "PASSWORD=my-long-passphrase", "key assignment"],
-    ["long run", "the id is 0f3b9c1d2e4a5b6c7d8e9f0a1b2c3d4e", "long key-like run"],
+    ["long run", "the id is aB3dE5fG7hI9jK1lM3nO5pQ7rS9tU1vW", "long key-like run"],
     // An env value no pattern would catch still names itself in the refusal.
     ["env value", "the value is 1234567890abcdef", "environment value"],
   ];
@@ -89,6 +90,84 @@ test("scanSecrets names the pattern a text matches and passes ordinary text", ()
   for (const text of clean) expect([text, scanSecrets(text, env)]).toEqual([text, undefined]);
 });
 
+test("scrubSecrets removes key shapes and env values while ordinary text stays unchanged", () => {
+  const env = ["1234567890abcdef"];
+  expect(scrubSecrets(`use sk-abcdefgh12345678 and 1234567890abcdef and aB3dE5fG7hI9jK1lM3nO5pQ7rS9tU1vW`, env))
+    .toBe("use [secret] and [secret] and [secret]");
+  for (const text of ["普通中文 123 code https://example.com/a.txt", "quiet hours are 23:00 to 08:00", "x".repeat(2 * 1024 * 1024)]) {
+    expect(scrubSecrets(text, env)).toBe(text);
+  }
+});
+
+test("a mixed run, key-shaped prefixes and named runs are named and removed whole", () => {
+  const mixed = "aB3dE5fG7hI9jK1lM3nO5pQ7rS9tU1vW";
+  const hex32 = "0123456789abcdef0123456789abcdef";
+  const hex48 = "0123456789abcdef0123456789abcdef0123456789abcdef";
+  const hex64 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+  const uuid = "0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d";
+  const cases: [string, string, string, string][] = [
+    ["mixed run", `value ${mixed} end`, "long key-like run", "value [secret] end"],
+    ["sk_ hex32", `value sk_${hex32} end`, "long key-like run", "value [secret] end"],
+    ["shpat_ hex32", `value shpat_${hex32} end`, "long key-like run", "value [secret] end"],
+    ["sk_ hex48", `value sk_${hex48} end`, "long key-like run", "value [secret] end"],
+    ["hf_ mixed", `value hf_${mixed} end`, "long key-like run", "value [secret] end"],
+    ["dop_v1_ hex64", `value dop_v1_${hex64} end`, "long key-like run", "value [secret] end"],
+    ["api_key assignment", `"api_key": "${hex32}"`, "named long run", `"api_key": "[secret]"`],
+    ["token assignment", `"token":"${uuid}"`, "named long run", `"token":"[secret]"`],
+    ["my key is", `my key is ${hex32}`, "named long run", "my key is [secret]"],
+    ["Chinese key word", `密钥是 ${hex32}`, "named long run", "密钥是 [secret]"],
+  ];
+  for (const [label, text, pattern, expected] of cases) {
+    expect([label, scanSecrets(text, [])]).toEqual([label, pattern]);
+    expect([label, scrubSecrets(text, [])]).toEqual([label, expected]);
+  }
+});
+
+test("links, hashes, ids, file names, a [secret] mark and Chinese text stay whole and scan clean", () => {
+  const hex32 = "0123456789abcdef0123456789abcdef";
+  const hex40 = "0123456789abcdef0123456789abcdef01234567";
+  const hex64 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+  const uuid = "0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d";
+  const link = `https://example.com/jobs/run-${uuid}`;
+  const ordinary = [
+    `see ${link}`,
+    `see https://example.com/jobs/my-report-${hex32}`,
+    `the key link is ${link}`,
+    `key / ${hex32}`,
+    `sha256 ${hex64}`,
+    `commit ${hex40}`,
+    hex32,
+    `n-${uuid}`,
+    "2026-12-28-weekly-report-on-something-long.txt",
+    "youtube-dQw4w9WgXcQ-archive-2026-12-28-report.md",
+    `[secret] and ${hex32}`,
+    "今天把记忆整理了一下，国际化的命名约定已经统一过了，下次直接使用已有的脚本",
+  ];
+  for (const text of ordinary) {
+    expect([text, scanSecrets(text, [])]).toEqual([text, undefined]);
+    expect([text, scrubSecrets(text, [])]).toEqual([text, text]);
+  }
+  // A link right after `key: ` is a key assignment, so that unchanged rule hides it.
+  expect(scanSecrets(`key: ${link}`, [])).toBe("key assignment");
+});
+
+test("1 MB of ordinary patterns scrubs in under 500 ms each", () => {
+  const oneMb = 1024 * 1024;
+  const hex64 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+  const samples = [
+    "x".repeat(oneMb),
+    "a-".repeat(oneMb / 2),
+    "a1-".repeat(Math.ceil(oneMb / 3)),
+    `${hex64}  name.txt\n`.repeat(Math.ceil(oneMb / (`${hex64}  name.txt\n`.length))),
+  ];
+  for (const sample of samples) {
+    const started = performance.now();
+    const scrubbed = scrubSecrets(sample, []);
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(scrubbed).toBe(sample);
+  }
+});
+
 test("envSecretValues keeps the set values long enough to be a key", () => {
   expect(
     envSecretValues({ GEMINI_API_KEY: "abcdefgh", FISH_AUDIO_API_KEY: "short", TELEGRAM_CHAT_ID: undefined }),
@@ -102,6 +181,30 @@ test("envSecretValues includes shared values of 8 characters or more and skips s
       { SHARED_LONG: "shared-key-8", SHARED_SHORT: "seven77" },
     ),
   ).toEqual(["host-key-1234", "shared-key-8"]);
+});
+
+test("envSecretValues keeps secret env keys and provider keys but not voice ids, addresses or paths", () => {
+  const providers = [
+    "0123456789abcdef0123456789abcdef",
+    "0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d",
+    "fedcba9876543210fedcba9876543210.abcdefghijklmnop",
+  ];
+  const values = envSecretValues(
+    {
+      GEMINI_API_KEY: "gemini-secret",
+      ELEVENLABS_VOICE_ID: "voice-id-value",
+      HOMEAGENT_WORKSPACE: "/some/workspace/path",
+    },
+    {},
+    providers,
+  );
+  expect(values).toEqual(["gemini-secret", ...providers]);
+  expect(values).not.toContain("voice-id-value");
+  expect(values).not.toContain("/some/workspace/path");
+  const sentence = `the values are ${providers.join(" and ")} here`;
+  expect(scanSecrets(sentence, values)).toBe("environment value");
+  const scrubbed = scrubSecrets(sentence, values);
+  expect(scrubbed).toBe("the values are [secret] and [secret] and [secret] here");
 });
 
 test("appendNote creates today's file with its heading, then appends one line", () => {
@@ -260,7 +363,7 @@ test("createMemoryActions binds the calls to one directory and one clock", async
       personaDir: join(memory, ".."),
       database: await searchDatabase(),
       timeZone: "UTC",
-      envValues: ["1234567890abcdef"],
+      envValues: () => ["1234567890abcdef"],
       now: () => day,
       onStage: (stage, fields) =>
         stages.push(fields === undefined ? { stage } : { stage, fields }),
@@ -297,7 +400,7 @@ test("createMemoryActions binds the calls to one directory and one clock", async
 test("an old INDEX.md left on disk is no note: the search skips it", async () => {
   const { root, memory } = roots();
   try {
-    const actions = createMemoryActions({ label: (conv: string) => conv, personaDir: join(memory, ".."), database: await searchDatabase(), timeZone: "UTC", envValues: [], now: () => day });
+    const actions = createMemoryActions({ label: (conv: string) => conv, personaDir: join(memory, ".."), database: await searchDatabase(), timeZone: "UTC", envValues: () => [], now: () => day });
     expect(actions.append("a note about worktrees")).toEqual({ saved: true, file: "2026-11-05.md" });
     writeFileSync(join(memory, "INDEX.md"), "- 2026-11-05 | worktrees | 2026-11-05.md\n", "utf8");
     expect(await actions.search("worktrees")).toEqual([

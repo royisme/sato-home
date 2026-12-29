@@ -16,6 +16,7 @@ import { splitSentences } from "./speakable";
 import type { OpenHeaderSocket } from "./stt-elevenlabs-live";
 import { elevenLabsSupportsAudioTags, resolveElevenLabsModel, synthesize as synthesizeElevenLabs } from "./tts-elevenlabs";
 import { synthesizeStream } from "./tts-elevenlabs-stream";
+import { synthesizeBreezeLocal } from "./tts-local-breeze";
 import { parseOmnivoiceUrl } from "./tts-omnivoice";
 import { synthesize as synthesizeFish } from "./tts";
 
@@ -46,7 +47,7 @@ export type TtsOptions = {
 };
 
 /** The fixed speech chain (k-tts-2): the config picks the first step, the steps after it follow. */
-const SPEECH_CHAIN = ["omnivoice", "elevenlabs", "fish"] as const;
+const SPEECH_CHAIN = ["breeze-local", "omnivoice", "elevenlabs", "fish"] as const;
 
 /** One step of the chain: a provider the config may name as the first choice. */
 export type TtsStep = (typeof SPEECH_CHAIN)[number];
@@ -120,8 +121,13 @@ const V4_TURBO_CUE =
  */
 const V4_CUE = `${V4_TURBO_CUE} An ellipsis adds a pause, and IPA written between forward slashes is spoken as that pronunciation.`;
 
+const BREEZE_CUE =
+  "It voices inline vocal events directly in the sentence: Chinese [笑], [叹气], [咳嗽], [清嗓子] and English (laugh), (sigh), (cough), (clears throat). When a sentence needs specific emotion or delivery, put one short [语气 ...] cue before it (for example [语气 温柔亲昵，语速偏慢] or [语气 认真沉稳]); describe only emotion, pace, and tone, never speaker age or gender, and omit it for ordinary neutral replies.";
+
 /** Every engine the host can speak with, in match order: the first entry whose step and model fit (k-speechv4-1). */
 export const SPEECH_ENGINES: readonly SpeechEngine[] = [
+  // Local Breeze TTS 2: native vocal events + inline [语气 ...] direction cues extracted into `instruct`.
+  { step: "breeze-local", voices: "every", says: BREEZE_CUE },
   // The owner's omnivoice: its own fixed tag list, in the model's order.
   { step: "omnivoice", voices: OMNIVOICE_TAGS },
   // Eleven v4 Turbo: v4's instruction cues; no vendor page states the ellipsis and IPA facts for it by name.
@@ -147,8 +153,8 @@ const engineOf = (step: TtsStep, ttsModel?: string): SpeechEngine => {
   return SPEECH_ENGINES.find((entry) => entry.step === step && (entry.model === undefined || entry.model(configured)))!;
 };
 
-/** A tag: square brackets around 1 to 60 letters, spaces, commas or hyphens starting with a letter; must not match numeric brackets like `[1]` or `a[0]`. */
-const TAG = /\[\p{L}[\p{L}, -]{0,59}\]/gu;
+/** A tag: square brackets around 1 to 60 letters, spaces, commas, colons or hyphens starting with a letter; must not match numeric brackets like `[1]` or `a[0]`. */
+const TAG = /\[\p{L}[\p{L},，:： -]{0,59}\]/gu;
 
 /** Whether `text` holds at least one letter or digit outside inline `[tag]` markers. */
 export const hasSpokenWords = (text: string): boolean => /[\p{L}\p{N}]/u.test(text.replace(TAG, ""));
@@ -217,7 +223,7 @@ const CONFIG_REASONS = [
 const fallbackReason = (error: unknown): string => {
   const message = error instanceof Error ? error.message : String(error);
   if (CONFIG_REASONS.includes(message)) return message;
-  const failed = /^(?:fish|elevenlabs) tts failed: (\d+)/.exec(message);
+  const failed = /^(?:fish|elevenlabs|breeze-local) tts failed: (\d+)/.exec(message);
   if (failed !== null) return `HTTP ${failed[1]}`;
   return error instanceof Error && error.name === "AbortError" ? "aborted" : "network error";
 };
@@ -232,6 +238,7 @@ const stepStream = (
   configuredModel: string,
 ): AsyncGenerator<Uint8Array> => {
   const shared = options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl };
+  if (step === "breeze-local") return synthesizeBreezeLocal(text, signal, shared);
   if (step === "omnivoice") {
     const apiKey = options.omnivoiceApiKey;
     if (apiKey === undefined || apiKey === "") throw new Error("OMNIVOICE_API_KEY is not set");

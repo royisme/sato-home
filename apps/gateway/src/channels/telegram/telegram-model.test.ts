@@ -154,7 +154,7 @@ test("main counts come from provider catalogs, including models absent from the 
     expect(main.text).toContain("Task: magpie/group/deepseek-flash (next task)");
     expect(main.text).toContain("Select a layer:");
     expect(keyboard(main.replyMarkup)).toEqual([
-      [{ text: "Speech to text (STT) (2)", callback_data: "m:s" }, { text: `Text to speech (TTS) (${t.ttsList.length})`, callback_data: "m:v" }],
+      [{ text: "Speech to text (STT) (3)", callback_data: "m:s" }, { text: `Text to speech (TTS) (${t.ttsList.length})`, callback_data: "m:v" }],
       [{ text: "Small voice model (3)", callback_data: "m:mouth" }, { text: "Turn small voice model off", callback_data: "m:sw:0" }],
       [{ text: `Controller (${t.lists.c.length})`, callback_data: "m:c" }, { text: `Task (${t.lists.t.length})`, callback_data: "m:t" }],
       [{ text: `Vision (${t.lists.vision.length})`, callback_data: "m:vision" }],
@@ -280,7 +280,7 @@ test("STT picks Google independently and moves the order line to Gemini first", 
     expect(t.rig.saved.at(-1)).toEqual({ voice: { stt: PAIR.stt } });
     expect(t.last().text).toContain(`Speech to text (STT): gemini-3.5-transcribe-live\n${EN_STT}\nText to speech (TTS): s2.1-pro-free`);
     expect(rows(t.last().reply_markup).filter((button) => button.text.startsWith("✓"))).toEqual([
-      { text: "✓ Speech to text (STT) (2)", callback_data: "m:s" },
+      { text: "✓ Speech to text (STT) (3)", callback_data: "m:s" },
     ]);
     await t.picker.onCallback(tap("m:s"));
     expect(keyboard(t.last().reply_markup)[0]?.[0]?.text).toBe("✓ google (1)");
@@ -298,7 +298,7 @@ test("with no catalog, layer v offers each built-in TTS model once", async () =>
     const last = () => server.calls.filter((call) => call.method === "editMessageText").at(-1)!.body;
     await picker.onCallback(tap("m:v"));
     expect(keyboard(last().reply_markup).slice(0, 2).flat().map((button) => button.text)).toEqual([
-      "✓ fish (1)", "elevenlabs (1)", "omnivoice (1)",
+      "✓ fish (1)", "elevenlabs (1)", "omnivoice (1)", "breeze-local (1)",
     ]);
     for (const [index, { tts }] of VOICE_PAIRS.entries()) {
       await picker.onCallback(tap(`m:v:r${index}`));

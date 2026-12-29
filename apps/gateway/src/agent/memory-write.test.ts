@@ -32,7 +32,7 @@ async function fixture() {
   const db = await openDb(":memory:");
   databases.push(db);
   const options = {
-    personaDir, database: db.database, timeZone: "UTC", envValues: [], now: () => now, onStage, label: (conv: string) => conv,
+    personaDir, database: db.database, timeZone: "UTC", envValues: () => [], now: () => now, onStage, label: (conv: string) => conv,
     refreshOpenNotes: async () => { refreshed++; },
   };
   const actions = createMemoryActions(options);
@@ -135,7 +135,7 @@ test("a secret in new_text is refused and the pattern's name reaches the log onl
   const f = await fixture();
   // This harmless injected phrase exercises the scan without constructing a credential.
   const phrase = "private fixture phrase";
-  const actions = createMemoryActions({ ...f.options, envValues: [phrase] });
+  const actions = createMemoryActions({ ...f.options, envValues: () => [phrase] });
   const tool = createMemoryTools(() => actions)[1];
   const before = f.read("USER.md");
   const reply = outputText(await tool.execute({ file: "USER.md", new_text: phrase }, api("secret"), context));
@@ -151,6 +151,19 @@ test("a secret in new_text is refused and the pattern's name reaches the log onl
   expect(await actions.edit({ file: "USER.md", old_text: "old", new_text: "new" }))
     .toEqual({ saved: false, kind: "secret", pattern: "environment value" });
   expect(f.read("USER.md")).toBe(`${phrase} old`);
+});
+
+// Purpose: memory_edit saves a change to a file that already holds two 64-hex hashes.
+test("memory_edit saves a change to a file that already holds two 64-hex hashes", async () => {
+  const f = await fixture();
+  const shaA = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+  const shaB = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+  const before = `# notes\n${shaA}\n${shaB}\n`;
+  const after = `# notes updated\n${shaA}\n${shaB}\n`;
+  writeFileSync(join(f.personaDir, "memory/hashes.md"), before, "utf8");
+  expect(await f.execute({ file: "memory/hashes.md", old_text: "# notes", new_text: "# notes updated" }))
+    .toBe(`saved memory/hashes.md: ${after.length} of 8000 characters`);
+  expect(f.read("memory/hashes.md")).toBe(after);
 });
 
 // Purpose: a name outside the five core files and memory/<name>.md is refused: a path, .., INDEX.md, a symlink.

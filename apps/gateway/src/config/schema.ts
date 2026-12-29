@@ -73,6 +73,8 @@ const task = z.object({
     .describe("The default model identifier for later background tasks."),
   allowlist: z.array(z.string().min(1)).default(DEFAULT_TASK.allowlist)
     .describe("The model identifiers permitted for background tasks."),
+  canaryModel: z.string().min(1).optional()
+    .describe("The model the daily canary and the verify smoke run's canary task run on; unset, the canary runs on task.defaultModel."),
   agyModel: z.string().min(1).default("gemini-4-hydrogen-high")
     .describe("The model agy runs for homeAgent (a guest's turn, the ACP probe): a full id from agy's own list, set on every session before its first prompt, so agy's own default never runs."),
 });

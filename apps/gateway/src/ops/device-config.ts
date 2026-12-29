@@ -4,7 +4,9 @@
 // is set.
 
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { DeviceOptions } from "../channels/page/device-server";
+import { createWakeVerifier, WAKE_VERIFY_MODEL_SUBDIR } from "../channels/device/wake-verify";
 import { deviceForToken } from "./device-registry";
 
 type Env = Record<string, string | undefined>;
@@ -50,6 +52,7 @@ export function deviceOptions(env: Env, home: string): { device?: DeviceOptions 
       livekitUrl: env.LIVEKIT_URL,
       livekitApiKey: env.LIVEKIT_API_KEY,
       livekitApiSecret: env.LIVEKIT_API_SECRET,
+      verifyWake: createWakeVerifier({ modelDir: join(home, WAKE_VERIFY_MODEL_SUBDIR) }),
     },
   };
 }

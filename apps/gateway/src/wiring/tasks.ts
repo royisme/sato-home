@@ -40,14 +40,13 @@ import { createGenUiTools } from "../agent/genui-tools";
 import { createWidgetGuidelinesTool } from "../agent/widget-guidelines";
 import { createSkillRead } from "../agent/skill-read";
 import { skillLibraryRoot } from "../agent/skill-loop";
-import { envSecretValues } from "../agent/memory";
 import type { Base } from "./base";
 
 /** Where the server keeps its one SQLite file; `.local/` is git-ignored. */
 const SERVER_DB = ".local/homeagent.sqlite";
 
 export async function wireTasks(base: Base) {
-  const { supervised, geminiKey, shared, choice, logStage, env } = base;
+  const { supervised, geminiKey, shared, choice, logStage, env, secretValues } = base;
   // The agent's persona moves from `persona/` to `home/` once here, before any stage reads it (k-rundir-1).
   migrateLayout(config.workspace.root, logStage);
   const db = await openDb(SERVER_DB);
@@ -114,7 +113,6 @@ export async function wireTasks(base: Base) {
     path: piModelsPath(), config: settings, skips: piSkipReasons, logout: piAuthLogout,
     onStage: createStageLog("config/pi-models-store.ts"),
   });
-  const secretValues = () => envSecretValues(env, shared.keys);
   // k-webtools-1: a long page is saved under the run directory, where the brain's `read` can open it.
   const host: HostActions = { models: choice, questions: real.questions,
     webFetch: createWebFetch({ overflow: createOverflowStore({ root: config.workspace.root, envValues: secretValues }) }),

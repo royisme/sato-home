@@ -8,11 +8,11 @@
 import { createEffect, createSignal, For, Match, Switch } from "solid-js";
 import type { Chat } from "../App";
 import type { ChatLine } from "../api";
+import { DockArtifacts } from "../artifacts/DockArtifacts";
 import { pageStorage } from "../pins";
 import { RoomDetails } from "../RoomDetails";
 import { type Locale, ourText, type TextKey } from "../text";
 import { type AgentProfile, IconButton, X } from "../ui";
-import { ArtifactsTab } from "./ArtifactsTab";
 import { FilesTab } from "./FilesTab";
 import { TasksTab } from "./TasksTab";
 
@@ -76,7 +76,8 @@ export function ArtifactDock(props: {
   activeTab?: DockTab;
   selectedArtifactSeq?: number | null;
   onTabChange: (tab: DockTab) => void;
-  onSelectArtifact: (seq: number) => void;
+  /** Forgets the widget a line's Expand asked for, once the owner moves on from it. */
+  onClearArtifact: () => void;
   onClose: () => void;
   onSendPrompt?: (text: string) => void;
 }) {
@@ -156,11 +157,14 @@ export function ArtifactDock(props: {
       <div class="artifact-dock-body" id="dock-panel" role="tabpanel" aria-labelledby={`dock-tab-${tab()}`}>
         <Switch>
           <Match when={tab() === "artifacts"}>
-            <ArtifactsTab
-              lines={props.lines}
+            <DockArtifacts
+              deps={props.chat.questionDeps}
+              fileUrl={(path) => props.chat.api.fileUrl(path)}
+              conv={props.conv}
+              lastSeq={props.lines.at(-1)?.seq ?? 0}
               locale={locale}
               selectedSeq={props.selectedArtifactSeq ?? null}
-              onSelect={props.onSelectArtifact}
+              onClearSelected={props.onClearArtifact}
               onSendPrompt={props.onSendPrompt}
             />
           </Match>
