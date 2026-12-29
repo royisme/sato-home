@@ -1,7 +1,7 @@
 # sato-home
 
 sato-home runs a personal agent on one Mac.
-Talk to it in a browser, on Telegram, or by voice while Pi or Claude Code works in the background.
+Talk to it in a browser or on Telegram, by text or voice note, while Pi or Claude Code works in the background.
 
 ![Build log space with a bar chart in Artifacts and an approval request for cp latest.csv baseline.csv.](.github/sato-home.png)
 
@@ -40,7 +40,6 @@ Click **Expand** below the chart to open it in **Artifacts**. Use the model pick
 
 ## Using sato-home
 
-For [voice](http://127.0.0.1:8787/voice/), enable sound and microphone access.
 For Telegram, set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` before startup. Voice notes use FFmpeg.
 Try `/tasks` to check progress or `/approvals` to see pending requests. Use the buttons to approve or deny a request.
 
@@ -63,16 +62,14 @@ Run `bun run doctor` first. It lists what is missing and never prints a key. The
 | --- | --- |
 | Open the [web page](http://127.0.0.1:8787/webui/) and ask for the chart in the quick start | The chart appears, and **Expand** opens it in **Artifacts** |
 | Open **Workbench**, enter a prompt, choose two models and press **Run** | Answer speed, first token and total time for each model |
-| Open the [voice page](http://127.0.0.1:8787/voice/), press **Enable sound and microphone** and ask a question | A spoken reply; the page’s log shows `audio starts` |
-| Speak while it is talking | The sound stops; the log shows `audio stopped (stop_playback …)` |
+| With Telegram set up, send the bot a voice note | A text answer to what you said, then a voice reply |
 
-Use headphones for the last one, so that the microphone does not hear the reply.
 The gateway log is `~/.homeagent/logs/gateway-<date>.ndjson`, one file a day.
 
 ### The two-model voice path
 
 A small model can answer at once while a larger one works, and a judge can keep the agent silent when you talk to somebody else.
-Both are off by default. They run only in a voice room or on a voice device, and this repository has no client for either yet. The voice page above uses one model, so it does not show them.
+Both are off by default. They run only in live voice, in a voice room or on a voice device, and this repository has no client for either yet. Telegram voice notes do not use them.
 You can run the tests of their rules, with no key:
 
 ```sh
