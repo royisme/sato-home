@@ -8,7 +8,7 @@ import { redact, type LiveSocket, type SttCallbacks, type SttTurnLike, type Tran
 /** One batch request per utterance or whole recording. */
 const STT_BATCH_URL = "https://api.elevenlabs.io/v1/speech-to-text";
 /** The batch model the evidence checked (d-sttfirst-1), not the realtime one. */
-const STT_BATCH_MODEL_ID = "scribe_v3";
+export const STT_BATCH_MODEL_ID = "scribe_v3";
 /** 16-bit little-endian PCM at 16 kHz, single channel: exactly the format the turn holds. */
 const STT_FILE_FORMAT = "pcm_s16le_16";
 
@@ -16,6 +16,9 @@ const STT_FILE_FORMAT = "pcm_s16le_16";
 export const ELEVENLABS_STT_LIVE_URL = "wss://api.elevenlabs.io/v1/speech-to-text/realtime";
 /** The live streaming STT model: supports interim partial transcripts and manual commit. */
 export const ELEVENLABS_STT_LIVE_MODEL = "scribe_v3_live";
+
+/** Whether ElevenLabs STT is available: its key is set and not empty (the rule the speech paths and /model share). */
+export const hasElevenLabsKey = (key: string | undefined): key is string => key !== undefined && key !== "";
 
 const SAMPLE_RATE = 16_000;
 /** 100 ms chunks at 16 kHz PCM16. */

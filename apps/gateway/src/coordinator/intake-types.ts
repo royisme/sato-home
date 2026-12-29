@@ -16,7 +16,7 @@ export type IntakeDeps = {
   talk(input: TurnInput): AsyncIterable<string>;
   /** The think row of an owner message on voice (k-mind-1, k-geminidecision-1): `run.ts` enqueues it for the brain. */
   think?(conv: Conv, seq: number, text: string, tone?: VoiceTone): Promise<void>;
-  /** Whether the brain is woken for an owner message on voice (k-jev-1, k-geminidecision-1, `coordinator/brain-judge.ts`); absent: always. Called once, before the mouth's turn, under that turn's signal. */
+  /** Whether the brain is woken for an owner message on voice (k-jev-1, k-geminidecision-1, `coordinator/brain-judge.ts`), besides the mouth's own mark; absent: the mark alone. Called once, before the mouth's turn, under that turn's signal. */
   judge?(conv: Conv, seq: number, text: string, signal: AbortSignal, audio?: Int16Array): Promise<JudgeDecision>;
   onStage?(stage: string, fields?: Record<string, unknown>): void;
   setTimer?(callback: () => void, ms: number): unknown;
@@ -33,8 +33,8 @@ export type IntakeDeps = {
 
 /** What delivery gives intake once it exists (`wakeThrough`): the one place wake rows are sent, and the owner-idle trigger. */
 export type WakeDelivery = {
-  /** Delivery owns the rows and transport; only intake calls the controller (k-deliver-1). */
-  runWake(conv: Conv, rowIds: string[], talk: WakeTalk, hold: WakeHold): Promise<void>;
+  /** Delivery owns the rows and transport; only intake calls the controller (k-deliver-1). `twoMinds`: a voice wake keeps the mode it was admitted in to its end, whatever the live switch says meanwhile (k-cutwork-1). */
+  runWake(conv: Conv, rowIds: string[], talk: WakeTalk, hold: WakeHold, twoMinds?: true): Promise<void>;
   /** An owner turn ending is a real trigger for pending delivery, including a previous failure. */
   onOwnerIdle(conv: Conv): Promise<void>;
 };
@@ -43,12 +43,15 @@ export type WakeDelivery = {
 export type WakeTalk = (seq: number, text: string, onSegmentEnd: () => void) => AsyncIterable<string>;
 
 /**
- * The conversation taken for one segment of a wake turn (k-mind-1). `controller` is the brain's on
- * voice, where a cut segment stops it; `telegram` and `self` hold the conversation for the whole turn
- * already, so their slot is free at once and carries none.
+ * The conversation taken for one segment of a wake turn (k-mind-1). `controller` is the brain turn's on
+ * voice, and `speech` this segment's own with two minds: the owner's words stop the speech, never the work
+ * (k-cutwork-1). With one mind there is no `speech` and a cut segment stops the turn. `telegram` and
+ * `self` hold the conversation for the whole turn already, so their slot is free at once and carries none. `release(true)` says it was the wake's last segment.
+ * With two minds a segment gets no slot when its answer is outdated (k-oldanswer-1): `asked` is the highest number of
+ * the owner's messages the turn answers, and a newer one waits for the brain's next turn.
  */
-export type WakeSlot = { release(): void; controller?: AbortController };
-export type WakeHold = () => Promise<WakeSlot>;
+export type WakeSlot = { release(last?: boolean): void; controller?: AbortController; speech?: AbortController };
+export type WakeHold = (asked?: number) => Promise<WakeSlot | undefined>;
 
 export type OwnerOptions = {
   /** Where one of the reply's messages ends and a tool round begins (d-seg-1). */

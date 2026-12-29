@@ -21,7 +21,7 @@ const keyboard = (markup: unknown): Button[][] => (markup as { inline_keyboard: 
 const rows = (markup: unknown): Button[] => keyboard(markup).flat();
 const screen = (answer: unknown) => answer as { text: string; replyMarkup: object };
 const model = (provider: string, id: string, vision = true): ModelInfo => ({ provider, id, vision, thinking: false, contextTokens: 1_000_000, maxOutputTokens: 65500, inputPerMTok: provider === "magpie" ? 0 : 1.5, outputPerMTok: provider === "magpie" ? 0 : 9, priceSource: provider === "magpie" ? "free" : "provider" });
-const EN_STT = "STT order (the next only when one fails): streaming (board, page) Gemini → ElevenLabs; voice notes Gemini → ElevenLabs";
+const EN_STT = "STT order (the next only when one fails): streaming (board, page) Gemini (gemini-3.5-transcribe-live) → ElevenLabs (scribe_v3); voice notes Gemini (gemini-3.8-flash) → ElevenLabs (scribe_v3)";
 
 function setup(language: "zh" | "en" = "en", kind: "pi" | "claude" = "pi") {
   const server = startFakeTelegram();
@@ -265,7 +265,7 @@ test("STT picks Google independently and moves the order line to Gemini first", 
   const apply = spyOn(t.rig.choice, "switchStt");
   try {
     t.catalog.source = () => "builtin";
-    const elevenFirst = "STT order (the next only when one fails): streaming (board, page) ElevenLabs → Gemini; voice notes ElevenLabs → Gemini";
+    const elevenFirst = "STT order (the next only when one fails): streaming (board, page) ElevenLabs (scribe_v3_live) → Gemini (gemini-3.8-flash); voice notes ElevenLabs (scribe_v3) → Gemini (gemini-3.8-flash)";
     await t.picker.onCallback(tap("m:s"));
     expect(t.last().text).toBe(`Layer: Speech to text (STT) — Select a provider:\n${elevenFirst}`);
     expect(keyboard(t.last().reply_markup)[0]).toEqual([
@@ -317,7 +317,7 @@ test("TTS pages models, saves only TTS and keeps a custom configured model first
       [{ text: "omnivoice (1)", callback_data: "m:v:r2" }],
       [{ text: "◀ Back", callback_data: "m:back" }, { text: "✕ Cancel", callback_data: "m:x" }],
     ]);
-    expect(modelMainScreen(t.rig.choice, "zh").text).toContain("语音识别（STT）：gemini-3.5-transcribe-live\n识别顺序（失败才换下一个）：流式（板子、网页）Gemini → ElevenLabs；语音消息 Gemini → ElevenLabs\n语音合成（TTS）：s2.1-pro-free");
+    expect(modelMainScreen(t.rig.choice, "zh").text).toContain("语音识别（STT）：gemini-3.5-transcribe-live\n识别顺序（失败才换下一个）：流式（板子、网页）Gemini (gemini-3.5-transcribe-live) → ElevenLabs (scribe_v3)；语音消息 Gemini (gemini-3.8-flash) → ElevenLabs (scribe_v3)\n语音合成（TTS）：s2.1-pro-free");
 
     // Same model check on fish
     await t.picker.onCallback(tap("m:v:r0"));
@@ -682,4 +682,42 @@ test("the brain's Google model that discovery no longer lists keeps its row and 
     server.stop();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("opening /model refreshes local models and shows the served name, or the no-name text, while a cloud pick stays unchanged (k-localname-1)", async () => {
+  const localPair = {
+    stt: { provider: "cohere-local", model: "cohere-local" },
+    tts: { provider: "breeze-local", model: "breeze-local" },
+  };
+  let cohere: string | null = "cohere-asr-nano-zh-en-fr-q8";
+  let refreshes = 0;
+  const localModels = {
+    refresh: async () => { refreshes += 1; },
+    name: (provider: string) => provider === "cohere-local" ? cohere : provider === "breeze-local" ? "breeze-tts-2-q3-q4-offloadte" : undefined,
+  };
+  const rig = modelRig("pi", { pairs: [localPair], localModels });
+  const api: Pick<ReturnType<typeof createTelegramApi>, "call"> = {
+    async call<T>() { return { ok: true, result: true as T }; },
+  };
+  const picker = createModelPicker({ api, choice: rig.choice, language: () => "en" });
+  const shown = screen(await picker.show());
+  expect(refreshes).toBe(1);
+  expect(shown.text).toContain("Speech to text (STT): cohere-local · cohere-asr-nano-zh-en-fr-q8");
+  expect(shown.text).toContain("Text to speech (TTS): breeze-local · breeze-tts-2-q3-q4-offloadte");
+  expect(shown.text).toContain("CohereLocal → Gemini (gemini-3.8-flash)");
+  cohere = null;
+  const none = screen(await picker.show());
+  expect(none.text).toContain("Speech to text (STT): cohere-local · the local service gave no model name");
+  const zh = modelMainScreen(rig.choice, "zh");
+  expect(zh.text).toContain("语音识别（STT）：cohere-local · 本地服务没有报出模型名");
+  const cloud = modelMainScreen(modelRig("pi").choice, "en");
+  expect(cloud.text).toContain("Speech to text (STT): gemini-3.5-transcribe-live");
+  expect(cloud.text).toContain("Text to speech (TTS): s2.1-pro-free");
+});
+
+test("/model order line omits ElevenLabs steps when no key is set (k-localname-1)", () => {
+  const noKey = modelRig("pi", { elevenLabsAvailable: false }).choice;
+  const line = modelMainScreen(noKey, "en").text;
+  expect(line).toContain("streaming (board, page) Gemini (gemini-3.5-transcribe-live); voice notes Gemini (gemini-3.8-flash)");
+  expect(line).not.toContain("ElevenLabs (");
 });

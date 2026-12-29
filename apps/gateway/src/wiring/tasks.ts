@@ -62,7 +62,9 @@ export async function wireTasks(base: Base) {
   }
   // d-taskpaths-1: ended tasks follow their moved folders.
   await repointMovedTasks(db.database, config.workspace.root, logStage);
-  const journal = createJournal(db.database); // The coordinator's one journal (k-coord-1).
+  // A save by another process (the CLI) reaches the live object only through this read (k-mouthswitch-1).
+  const oneMind = (): boolean => { refreshLiveConfig(); return !persisted.controller.mouth.enabled; };
+  const journal = createJournal(db.database, Date.now, oneMind); // The coordinator's one journal (k-coord-1).
   // The agent's threads and every conversation id (k-thread-1): built once here and passed on; `run.ts` loads the table.
   const threads = createThreads(db.database);
   const registry = createRegistry();
@@ -170,7 +172,7 @@ export async function wireTasks(base: Base) {
   registry.install(createRecentNotesExtension({ memoryDir: join(personaDir, "memory"), onStage: createStageLog("agent/recent-notes.ts") }));
   // The agent's own wait lines (k-filler-1) live there; the tool reads the dir at call time.
   host.waitLinesDir = personaDir;
-  return { db, journal, threads, registry, preflight, real, controller, imageRefs, featuresDir, toolCatalog, host,
+  return { db, journal, oneMind, threads, registry, preflight, real, controller, imageRefs, featuresDir, toolCatalog, host,
     personaDir, piModels, settings, attachBrowser: (next: BrowserToolHost | undefined) => { browserHost = next; } };
 }
 

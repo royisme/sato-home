@@ -289,7 +289,8 @@ export function createVoiceJoin(deps: VoiceJoinDeps) {
           continue;
         }
         // A failed model call (blocker 2): the next attempt answers the newest message held.
-        held.options.onAttemptFailed?.();
+        // Behind the failed attempt's text still in the reader's queue, as a round's end (k-mouthroute-1).
+        if (held.attached && held.options.onAttemptFailed !== undefined) held.reader.mark(held.options.onAttemptFailed);
         await deps.journal.add({ kind: "turn_failed", conv, payload: { reply_to: held.seq!, message: messageOf(failed.error) } });
         let next: Held | undefined;
         while (next === undefined && pump.pending.length > 0) next = await promote(conv, pump);

@@ -167,11 +167,17 @@ function Groups(props: {
       onPick={(next, revert) => props.onAction(`thinking:${layer}`, { target: "thinking", layer, level: next }, revert)}
     />
   );
-  const row = (key: string, title: TextKey, hint: TextKey | null, children: JSX.Element) => (
+  const localHint = (ref: { loaded?: string | null }) =>
+    ref.loaded === undefined
+      ? null
+      : ref.loaded === null
+        ? t("models.localNoName")
+        : t("models.localLoaded", { model: ref.loaded });
+  const row = (key: string, title: TextKey, hint: string | null, children: JSX.Element) => (
     <Row
       locale={props.locale}
       title={t(title)}
-      {...(hint === null ? {} : { hint: t(hint) })}
+      {...(hint === null ? {} : { hint })}
       status={props.status[key] ?? props.status[`thinking:${key}`] ?? props.status[`${key}_enabled`]}
       onReload={props.onReload}
     >
@@ -204,7 +210,7 @@ function Groups(props: {
           {row(
             "controller",
             "models.controller",
-            "models.controller.hint",
+            t("models.controller.hint"),
             <>
               {measure(id(m().controller))}
               {pick("controller", id(m().controller), m().controller.options)}
@@ -214,7 +220,7 @@ function Groups(props: {
           {row(
             "self",
             "models.self",
-            "models.self.hint",
+            t("models.self.hint"),
             <>
               {measure(m().self.model)}
               <ValuePicker
@@ -235,7 +241,7 @@ function Groups(props: {
           {row(
             "mouth",
             "models.mouth",
-            "models.mouth.hint",
+            t("models.mouth.hint"),
             <>
               <Switch
                 label={t("models.mouth")}
@@ -251,7 +257,7 @@ function Groups(props: {
           {row(
             "judge",
             "models.judge",
-            "models.judge.hint",
+            t("models.judge.hint"),
             <>
               {measure(m().judge.model)}
               <ValuePicker
@@ -274,7 +280,7 @@ function Groups(props: {
           {row(
             "task",
             "models.task",
-            m().task.editable ? "models.task.hint" : "models.task.fixed",
+            t(m().task.editable ? "models.task.hint" : "models.task.fixed"),
             <>
               {measure(m().task.editable ? m().task.model : null)}
               {pick("task", m().task.editable ? m().task.model : m().task.kind, m().task.options, !m().task.editable)}
@@ -289,8 +295,8 @@ function Groups(props: {
               {pick("vision", m().vision.model, m().vision.options)}
             </>,
           )}
-          {row("stt", "models.stt", null, pick("stt", id(m().stt), m().stt.options))}
-          {row("tts", "models.tts", null, pick("tts", id(m().tts), m().tts.options))}
+          {row("stt", "models.stt", localHint(m().stt), pick("stt", id(m().stt), m().stt.options))}
+          {row("tts", "models.tts", localHint(m().tts), pick("tts", id(m().tts), m().tts.options))}
         </ItemGroup>
       </section>
       <section class="models-group" aria-label={t("models.group.search")}>

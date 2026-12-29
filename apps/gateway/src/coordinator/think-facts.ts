@@ -7,7 +7,7 @@
 import type { SqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite";
 import { isSilentReply, saidText, type Conv } from "./journal";
 
-export type ThinkMouthFact = { text: string; cut: boolean; note?: string };
+export type ThinkMouthFact = { text: string; cut: boolean };
 export type ThinkLaterWakeFact = { conv: Conv; wakeSeq: number; at: number };
 export type ThinkFacts = {
   /** Timestamp of the originating `owner_said` row when verified. */
@@ -69,13 +69,7 @@ export async function readThinkFacts(
   const payload = said === undefined ? undefined : (JSON.parse(said.payload) as Record<string, unknown>);
   const text = payload === undefined ? "" : saidText({ kind: "agent_said", payload });
   const mouth: ThinkMouthFact | undefined =
-    payload === undefined || (isSilentReply(text) && typeof payload.note !== "string")
-      ? undefined
-      : {
-          text,
-          cut: payload.interrupted === true,
-          ...(typeof payload.note === "string" ? { note: payload.note } : {}),
-        };
+    payload === undefined || isSilentReply(text) ? undefined : { text, cut: payload.interrupted === true };
 
   let laterWake: ThinkLaterWakeFact | undefined;
   if (targetConv === sourceConv && isVoiceConv(sourceConv)) {

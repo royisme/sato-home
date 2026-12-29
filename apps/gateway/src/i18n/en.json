@@ -23,6 +23,7 @@
   "telegram.model.sttLabel": "Speech to text (STT)",
   "telegram.model.ttsLabel": "Text to speech (TTS)",
   "telegram.model.sttChain": "STT order (the next only when one fails): streaming (board, page) {stream}; voice notes {recording}",
+  "telegram.model.localNoName": "the local service gave no model name",
   "telegram.model.controllerLabel": "Controller",
   "telegram.model.mouthLabel": "Small voice model",
   "telegram.model.mouthOnTail": " (on: answers voice first)",

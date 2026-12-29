@@ -12,9 +12,9 @@
 // call in its text (d-toolmarkup-1). The turn ends with its `agent_said` row; an aborted turn leaves
 // that row to intake. A failed model call throws to intake, which records it. Each round's request
 // is in the prompt record as `controller-<conv>` (rule K8).
-// The turn has two minds on one context (k-mind-1): a turn whose input has `mouth` runs on the mouth's
-// model with only its hand-off tool, declared on every request and callable until a hand-off is accepted (k-handoff-1, k-cachewindow-1), and is
-// recorded as `mouth-<conv>`; any other turn is the brain.
+// The turn has two minds (k-mind-1): a turn whose input has `mouth` runs on the mouth's model with its own view
+// (`controller/mouth-view.ts`) and no tool, begins its reply with a mark that is cut from the text and told to
+// `onRoute` (`controller/mouth-route.ts`, k-mouthroute-1), and is recorded as `mouth-<conv>`; any other turn is the brain.
 // A turn speaks as one identity (k-bot-1): the butler, or a bot of a thread's `members:` line, whose
 // turn runs on the bot's model with its own session key, keeps no `/context` reading, writes its
 // row with `speaker` and is recorded as `controller-<conv>-<bot>`.
@@ -39,11 +39,13 @@ import { calculateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import { splitReasoning } from "../agent/reasoning-split";
 import { afterTrace, createTraceCollector, safeConvDir, saveTrace, TURNS_DIR, type TraceArchive } from "../agent/turn-trace";
 import type { QuestionSnapshots } from "../agent/task-commands";
-import type { Conv, Journal } from "../coordinator/journal";
+import { twoMinds, unspokenYet } from "../coordinator/heard";
+import { SILENT_MARKER, type Conv, type Journal } from "../coordinator/journal";
 import type { VoiceTone } from "../types";
 import { recordPrompt } from "../ops/prompt-record";
 import { buildContext, type ContextDeps } from "./context";
-import { handOffTools } from "./hand-off";
+import { mouthRoute, type Route } from "./mouth-route";
+import type { BrainState } from "./mouth-view";
 import { markParts, promptShape, type MarkedPart } from "./prompt-parts";
 import { markupCut } from "./tool-markup";
 import { createTurnClearer } from "./turn-clear";
@@ -92,8 +94,10 @@ export type TurnInput = {
   spoken?: true;
   signal: AbortSignal;
   onSegmentEnd?: () => void;
-  /** Set on a mouth turn (k-mind-1): `woken` says whether the brain gets these words; otherwise `handOff` can wake it (k-handoff-1). `handed` keeps an earlier attempt's accepted hand-off and is never given with `handOff`. `thinkingSince` is when the running brain turn began. Absent: the brain. */
-  mouth?: { woken: boolean; thinkingSince?: number; handOff?: (note?: string) => void; handed?: { note?: string } };
+  /** Set on a mouth turn (k-mind-1): `brain` is what the running brain turn does, and `onRoute` gets the reply's mark when it is known and again when it changes (k-mouthroute-1). Absent: the brain. */
+  mouth?: { brain?: BrainState; onRoute(route: Route): void };
+  /** Set on a voice wake (k-cutwork-1): the mode it was admitted in, which its context and its row keep; absent: the live switch. */
+  oneMind?: boolean;
   /** Set by the voice pump only (k-voicejoin-1): called once, at the turn's first `toolcall_start`. */
   onToolBegin?: () => void;
   /** Set by the voice pump only: the owner messages waiting to join, taken. Given, the turn writes no `agent_said` row. */
@@ -157,7 +161,7 @@ export function createController(deps: TurnDeps) {
     if (model === undefined) throw new Error(`controller model ${choice.provider}/${choice.model} is not in the catalog`);
     if (mind === "brain") await deps.beforeBrainContext?.(conv);
     const context = await buildContext(deps.context, conv, {
-      seq,
+      seq, oneMind: input.oneMind,
       text: input.text,
       ...(input.tag === undefined ? {} : { tag: input.tag }),
       ...(input.tone === undefined ? {} : { tone: input.tone }),
@@ -165,16 +169,8 @@ export function createController(deps: TurnDeps) {
       ...(input.mouth === undefined ? {} : { mouth: input.mouth }),
       ...(identity === undefined ? {} : { identity }),
     });
-    let handed: { handed: true; note?: string } | undefined = input.mouth?.handed === undefined
-      ? undefined : { handed: true, ...input.mouth.handed };
-    const handOff = input.mouth?.handOff;
-    // The mouth declares its hand-off tool on every request, so the declared tools stay the same ahead of the history and a provider can serve them from its cache (k-cachewindow-1).
-    const tools = input.mouth === undefined
-      ? await deps.tools.forTurn(conv, seq, signal, identity, input.asked)
-      : handOffTools((note) => {
-        handOff?.(note);
-        handed = { handed: true, ...(note === undefined ? {} : { note }) };
-      });
+    // The mouth has no tool: what it cannot do it marks for the brain (k-mouthroute-1).
+    const tools = input.mouth === undefined ? await deps.tools.forTurn(conv, seq, signal, identity, input.asked) : undefined;
     const messages: Message[] = context.messages.map((message): Message =>
       message.role === "user"
         ? { role: "user", content: message.text, timestamp: 0 }
@@ -195,14 +191,11 @@ export function createController(deps: TurnDeps) {
       { input: "", historyCount: 0 },
     );
     let calls = 0;
-    // The mouth may not call its tool when the brain already gets these words or once a hand-off is accepted; read before each request (k-handoff-1). The tool stays declared and the request forbids the call (k-cachewindow-1).
-    const toolless = () => input.mouth !== undefined && (handOff === undefined || handed !== undefined);
     // Each offered tool runs through `tools.run`, which keeps the gate, the call number and the receipt.
-    const agentTools = (): AgentTool[] => tools.offered().map((tool): AgentTool => ({
+    const agentTools = (): AgentTool[] => tools === undefined ? [] : tools.offered().map((tool): AgentTool => ({
       ...tool,
       label: tool.name,
       async execute(toolCallId, params) {
-        if (toolless()) return { content: [{ type: "text", text: `Tool ${tool.name} is not offered now` }], isError: true, details: {} };
         calls += 1;
         // A boundary: pi validated `params` against this tool's schema.
         const result = await tools.run({ type: "toolCall", id: toolCallId, name: tool.name, arguments: params as ToolCall["arguments"] }, calls);
@@ -234,6 +227,21 @@ export function createController(deps: TurnDeps) {
     let textFirst: boolean | undefined;
     let roundText = "";
     let markup = markupCut();
+    // The mouth's marks, over the whole turn (k-mouthroute-1); a cut turn tells no route after the cut.
+    const marks = input.mouth === undefined ? undefined : mouthRoute();
+    let told: Route | undefined;
+    const tellRoute = (route: Route): void => {
+      if (route === told || signal.aborted) return;
+      told = route;
+      input.mouth?.onRoute(route);
+    };
+    /** A delta's words with the mouth's marks taken out, the route told before the words are. */
+    const unmarked = (text: string, ends = false): string => {
+      if (marks === undefined) return text;
+      const words = marks.push(text) + (ends ? marks.end() : "");
+      if (words !== "" || marks.route() !== "none") tellRoute(marks.route());
+      return words;
+    };
     let full = "";
     let last: AssistantMessage | undefined;
     let toolBegun = false;
@@ -293,7 +301,7 @@ export function createController(deps: TurnDeps) {
         }
         if (update.type !== "text_delta") return;
         textFirst ??= true;
-        await say(markup.push(update.delta));
+        await say(unmarked(markup.push(update.delta)));
         return;
       }
       if (event.type !== "message_end" || event.message.role !== "assistant") return;
@@ -304,7 +312,7 @@ export function createController(deps: TurnDeps) {
       // A tool call written as text ends the round's text (d-toolmarkup-1): the tail before it that
       // only looked like a marker's start is words after all, and a cut reports what was dropped.
       if (ok && !signal.aborted) {
-        await say(markup.end());
+        await say(unmarked(markup.end(), true));
         if (markup.dropped() > 0) deps.onStage("tool_markup_dropped", { conv, seq, mind, round, chars: markup.dropped() });
       }
       // The conversation's reading for /context (k-ctxview-1): the provider's count; a round with none keeps the last reading.
@@ -356,13 +364,13 @@ export function createController(deps: TurnDeps) {
         ...(choice.thinking === "off" ? {} : { reasoning: choice.thinking as ThinkingLevel }),
         onPayload: (payload, given) => splitReasoning(given, payload),
         ...(take === undefined ? {} : { getSteeringMessages: take, getFollowUpMessages: take }),
-        // A `tool_search` addition reaches the next round, and the mouth's round after an accepted hand-off has no tools.
+        // A `tool_search` addition reaches the next round.
         // A direct call to a deferred tool not loaded yet loads it, and its result asks for the call again (k-activetools-1).
         prepareNextTurn: (turn) => {
           const step = clearer?.prepare(turn.context.messages);
           if (step !== undefined) toolResultChars = step.totalL4Chars;
           const cleared = step?.messages ?? turn.context.messages;
-          const activate = tools.activateDeferred;
+          const activate = tools?.activateDeferred;
           const recovery = activate === undefined ? undefined : recoverDeferredToolResults(cleared, recoveredThrough, activate);
           recoveredThrough = cleared.length;
           const next = recovery?.messages ?? cleared;
@@ -390,8 +398,7 @@ export function createController(deps: TurnDeps) {
         roundText = "";
         markup = markupCut();
         const cleared = clearer?.clearedLines() ?? [];
-        // One key per conversation and mind: each mind's request has its own tool list ahead of the history, so its own prefix (k-cachewindow-1).
-        const toolChoice = toolless() ? { toolChoice: "none" as const } : {};
+        // One key per conversation and mind: each mind's request has its own system text and tools ahead of the history, so its own prefix (k-cachewindow-1).
         return guard.stream(request, (sent, trimmed) => {
           // Each request sent is recorded before the call, best effort (rule K8), with its tools, placeholders and emergency trims.
           recordPrompt({
@@ -404,7 +411,7 @@ export function createController(deps: TurnDeps) {
             ...(cleared.length === 0 ? {} : { cleared }),
             ...(trimmed.length === 0 ? {} : { trimmed }),
           }, deps.promptDir);
-          return deps.models.streamSimple(given, sent, { ...options, sessionId: sessionKey(conv, mind, identity), ...toolChoice });
+          return deps.models.streamSimple(given, sent, { ...options, sessionId: sessionKey(conv, mind, identity) });
         });
       },
     ).then(
@@ -444,6 +451,15 @@ export function createController(deps: TurnDeps) {
     if (signal.aborted) return;
     if (last?.stopReason === "error") throw new Error(last.errorMessage ?? "the model call failed");
     if (mind === "brain") deps.afterBrainTurn?.(conv);
+    if (marks !== undefined) {
+      tellRoute(marks.route());
+      // A silent reply is still the marker to the channel, which plays nothing of it.
+      if (marks.route() === "silent") {
+        full = SILENT_MARKER;
+        yield full;
+        if (signal.aborted) return;
+      }
+    }
     // The pump writes the row of a joined turn: its text may belong to a newer owner message (k-voicejoin-1).
     if (joined !== undefined) return;
     // Voice rooms never play a leading [SILENT] reply (home-llm.ts, delivery.ts); only a cut report otherwise rewrites heard (d-silentheard-1).
@@ -452,7 +468,9 @@ export function createController(deps: TurnDeps) {
     await deps.journal.add({
       kind: "agent_said",
       conv,
-      payload: { reply_to: seq, full, heard: (conv === "device" || conv === "page") && full.trimStart().startsWith("[SILENT]") ? "" : full, interrupted: false, mind, ...handed, ...(identity === undefined ? {} : { speaker: identity }),
+      payload: { reply_to: seq, full, heard: (conv === "device" || conv === "page") && full.trimStart().startsWith("[SILENT]") ? "" : full, interrupted: false, mind, ...(marks === undefined ? {} : { route: marks.route() }), ...(identity === undefined ? {} : { speaker: identity }),
+        // Two minds: the brain's text ends before its speech, so its row waits for delivery to settle it (k-cutwork-1).
+        ...(mind === "brain" && twoMinds(conv, input.oneMind ?? deps.context.oneMind?.()) ? unspokenYet(full) : {}),
         ...(traced === undefined ? {} : { tool_calls: traced.records.length }), ...(summary === undefined ? {} : { trace: summary.relPath }) },
     });
     if (traced !== undefined) await afterTrace(deps.trace, traced, summary, deps.onStage);

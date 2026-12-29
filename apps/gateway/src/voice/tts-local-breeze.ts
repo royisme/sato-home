@@ -9,8 +9,6 @@
 
 /** The service's default address; HOMEAGENT_BREEZE_TTS_URL or `options.url` replaces it. */
 export const LOCAL_BREEZE_TTS_URL = "http://127.0.0.1:18094/v1/audio/speech";
-/** The model id the service answers to, also the id the /model TTS layer lists. */
-export const LOCAL_BREEZE_TTS_MODEL = "breeze-tts-2-q3-q4-offloadte";
 /** Default CFG scale for Voice Direction when an inline `[语气 ...]` / `[tone ...]` directive is present. */
 export const BREEZE_DIRECTION_CFG = 1.5;
 /** The sample rate every TTS step yields. */
@@ -20,7 +18,7 @@ const CHUNK_BYTES = 6400;
 
 export const breezeTtsUrl = (): string => process.env.HOMEAGENT_BREEZE_TTS_URL || LOCAL_BREEZE_TTS_URL;
 
-export type BreezeLocalOptions = { url?: string; model?: string; cfgScale?: number; fetchImpl?: typeof fetch };
+export type BreezeLocalOptions = { url?: string; cfgScale?: number; fetchImpl?: typeof fetch };
 
 const TONE_DIRECTIVE = /\[(?:语气|tone)[:：\s]+([^\]]{1,60})\]/giu;
 
@@ -84,8 +82,8 @@ export function wavToPcm16k(wav: Uint8Array): Uint8Array {
 export async function* synthesizeBreezeLocal(text: string, signal: AbortSignal, options: BreezeLocalOptions = {}): AsyncGenerator<Uint8Array> {
   const { input, instruct } = extractBreezeDirectives(text);
   if (input === "") return;
+  // The server ignores a model field: it speaks with the model it has loaded (k-localname-1).
   const payload: Record<string, unknown> = {
-    model: options.model ?? LOCAL_BREEZE_TTS_MODEL,
     input,
     response_format: "wav",
   };

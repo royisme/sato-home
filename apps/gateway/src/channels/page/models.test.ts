@@ -4,6 +4,7 @@
 // A temporary HOMEAGENT_HOME and a real gateway on port 0; no model, no network, no mock.module. Caller: `bun test`.
 import { afterEach, expect, test } from "bun:test";
 import { storeRig } from "../../../test/model-store-rig";
+import { saveConfig } from "../../config/store";
 import { startGateway, tokenInPage, type GatewayState } from "./gateway";
 import { handleModelsRequest, type ModelsDoor } from "./models";
 
@@ -17,8 +18,8 @@ const EMPTY_STATE: GatewayState = {
 const rigs: ReturnType<typeof storeRig>[] = [];
 afterEach(() => { for (const made of rigs.splice(0)) made.clean(); });
 
-function rig() {
-  const t = storeRig();
+function rig(options: Parameters<typeof storeRig>[0] = {}) {
+  const t = storeRig(options);
   rigs.push(t);
   const keys: Record<string, string> = { TAVILY_API_KEY: SECRET };
   const door: ModelsDoor = {
@@ -102,6 +103,33 @@ test("PUT refuses the reviewer, unknown targets, unlisted models and bad bodies 
   expect((await handleModelsRequest(new Request(url, { method: "PUT", body: "x".repeat(17 * 1024) }), url, rig().door)).status).toBe(413);
   expect((await handleModelsRequest(new Request(url, { method: "DELETE" }), url, rig().door)).status).toBe(405);
   expect(JSON.stringify(t.read())).toBe(before);
+});
+
+test("GET shows loaded model names for local picks, null when absent, and no loaded field for a cloud pick (k-localname-1)", async () => {
+  let refreshes = 0;
+  const names = new Map<string, string | null>([
+    ["cohere-local", "cohere-asr-nano-zh-en-fr-q8"],
+    ["breeze-local", null],
+  ]);
+  const { call, t } = rig({
+    localModels: {
+      refresh: async () => { refreshes += 1; },
+      name: (provider) => (provider === "cohere-local" || provider === "breeze-local") ? names.get(provider) ?? null : undefined,
+    },
+  });
+  saveConfig({ voice: {
+    stt: { provider: "cohere-local", model: "cohere-local" },
+    tts: { provider: "breeze-local", model: "breeze-local" },
+  } }, t.env);
+  const local = await call("GET");
+  expect(local.status).toBe(200);
+  expect(refreshes).toBe(1);
+  expect(local.body.stt).toMatchObject({ provider: "cohere-local", model: "cohere-local", loaded: "cohere-asr-nano-zh-en-fr-q8" });
+  expect(local.body.tts).toMatchObject({ provider: "breeze-local", model: "breeze-local", loaded: null });
+  expect(local.body.stt.options).toContain("cohere-local/cohere-local");
+  const cloud = await rig().call("GET");
+  expect(cloud.body.stt).not.toHaveProperty("loaded");
+  expect(cloud.body.tts).not.toHaveProperty("loaded");
 });
 
 test("auth parity: no token or a foreign Origin is refused with 403; the page's token reads and writes", async () => {

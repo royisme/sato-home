@@ -1,7 +1,8 @@
 // The questions each controller turn may answer (evo-p1-fix): bound when the owner's words or a wake
 // arrive, never when the model runs, so a queued turn, a retry or a think wake cannot reach a question
 // raised since. A binding that cannot be confirmed is empty, and `answer_task` then refuses.
-// Caller: `coordinator/intake.ts`; `thinkRowId` also names the think row in `wiring/controller.ts`.
+// Caller: `coordinator/intake.ts`; `thinkRowId` also names the think row in `wiring/controller.ts`, and
+// `coordinator/delivery.ts` reads the numbers back.
 // Without a `read` nothing is bound and each turn reads for itself (tests with a scripted turn).
 
 import type { QuestionSnapshots } from "../agent/task-commands";
@@ -13,6 +14,12 @@ export const MAX_CACHED_ROWS = 512;
 
 /** The notification row that carries an owner message's words to the brain. */
 export const thinkRowId = (seq: number): string => `${THINK}${seq}`;
+
+/** The reverse of `thinkRowId` over a set of rows: the highest number of an owner message they carry; undefined when none is a think row (k-oldanswer-1). */
+export const newestThinkSeq = (rowIds: Iterable<string>): number | undefined => {
+  const seqs = [...rowIds].filter((id) => id.startsWith(THINK)).map((id) => Number(id.slice(THINK.length)));
+  return seqs.length === 0 ? undefined : Math.max(...seqs);
+};
 
 const none = (): Promise<QuestionSnapshots> => Promise.resolve(new Map());
 

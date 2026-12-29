@@ -1,7 +1,7 @@
 // Whether an owner message on voice wakes the brain (k-jev-1, k-jevoff-1, section 2a "The mouth and
 // the brain"). The mouth always answers; JEV (`controller/judge.ts`) can only wake the brain, never
-// keep it asleep by itself, because the mouth may hand the words to it (`hand_to_brain`,
-// k-handoff-1). Two states of the conversation wake the brain without asking JEV, because the tool
+// keep it asleep by itself, because the mouth may hand the words to it (its `[BRAIN]` mark,
+// k-mouthroute-1). Two states of the conversation wake the brain without asking JEV, because the tool
 // that settles them only the brain has: a held command and an open task question. An owner answering
 // the brain's own words is read by JEV, which gets the last four lines, and by the mouth, which can
 // hand them on; the brain speaking last is not such a state, because on voice it always speaks last
@@ -16,6 +16,7 @@ import type { SqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite";
 import { hasHeldCommand } from "../agent/held-commands";
 import { hasOpenQuestion } from "../agent/questions";
 import { judge, JUDGE_NO_ENDPOINT, JUDGE_TIMEOUT, type JudgeAnswer, type JudgeLine } from "../controller/judge";
+import { SAID_SQL } from "./heard";
 import { readFloor, saidText, type Conv, type EventKind } from "./journal";
 import type { JudgeDecision } from "./intake";
 
@@ -88,7 +89,7 @@ export function createBrainJudge(deps: BrainJudgeDeps) {
     // last four lines are still the last lines said.
     const { reset } = await readFloor(deps.database, conv);
     const rows = await deps.database.all<{ kind: EventKind; payload: string }>(
-      "SELECT kind, payload FROM ha_events WHERE conv = ? AND kind IN ('owner_said', 'agent_said') AND seq < ? AND seq > ? ORDER BY seq DESC LIMIT ?",
+      `SELECT kind, payload FROM ha_events WHERE conv = ? AND kind IN ('owner_said', 'agent_said') AND seq < ? AND seq > ? AND ${SAID_SQL} != '' ORDER BY seq DESC LIMIT ?`,
       conv, seq, reset, LINES,
     );
     const lines = rows.reverse().map((row): JudgeLine => ({

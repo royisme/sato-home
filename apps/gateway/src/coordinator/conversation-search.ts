@@ -13,6 +13,7 @@ import type { SqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite";
 import { scrubSecrets } from "../agent/memory";
 import { localStamp } from "../ops/wake";
 import { WHO } from "./conversation-read";
+import { SAID_SQL } from "./heard";
 import { saidText, speakerOf, type Conv, type EventKind } from "./journal";
 import type { Threads } from "./threads";
 
@@ -33,11 +34,6 @@ export const CONVERSATION_SEARCH_DESCRIPTION =
   "Search the lines of your conversations (page, device, telegram, chat, self and your threads (thread:<name>)) in the journal for a word or phrase: the owner's words, your replies (for a spoken reply that was cut, what the owner heard), the host's wake inputs, your notes and your summaries. The match is a case-insensitive substring of a line's text or of a conversation's name. conversation limits the search to one conversation. It returns the newest matching conversations (limit, default 8, maximum 20), each with up to 3 newest matching lines as #<line id> <date> <time> <who>: <snippet of up to 240 characters around the match>, at most 8000 characters in all. conversation_read with before or after a line id reads the lines around a hit.";
 
 const text = (value: string) => ({ output: [{ type: "text" as const, text: value }] });
-
-/** The said text of a row in SQL, as `saidText` reads it, for the candidate filter only. */
-const SAID_SQL = `COALESCE(CASE kind WHEN 'agent_said' THEN CASE WHEN json_extract(payload, '$.interrupted') = 1
-  AND json_type(payload, '$.heard') = 'text' THEN json_extract(payload, '$.heard') ELSE json_extract(payload, '$.full') END
-  ELSE json_extract(payload, '$.text') END, '')`;
 
 type Row = { seq: number; at: number; kind: EventKind; conv: Conv; payload: string };
 

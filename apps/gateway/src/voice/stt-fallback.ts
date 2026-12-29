@@ -7,7 +7,7 @@
 import { STT_MODELS, type VoicePair } from "../config/model-lists";
 import { redact, SttTurn, type OpenSocket, type SttCallbacks, type SttTurnLike, type Transcript } from "./stt";
 import { joinFrames, transcribeGemini } from "./stt-batch";
-import { ElevenLabsLiveSttTurn, transcribeElevenLabs, type OpenHeaderSocket } from "./stt-elevenlabs-live";
+import { ElevenLabsLiveSttTurn, hasElevenLabsKey, transcribeElevenLabs, type OpenHeaderSocket } from "./stt-elevenlabs-live";
 import { CohereLocalSttTurn } from "./stt-local-cohere";
 
 export { transcribeElevenLabs };
@@ -123,7 +123,7 @@ export function sttFactory(
         fallback: (pcm, signal) => transcribeGemini(pcm, geminiKey, signal, deps?.fetchImpl),
       });
     }
-    if (elevenLabsKey === undefined || elevenLabsKey === "") return buildGemini(callbacks);
+    if (!hasElevenLabsKey(elevenLabsKey)) return buildGemini(callbacks);
     if (picked.provider === "google") {
       return new FallbackSttTurn({ callbacks, build: buildGemini, apiKey: elevenLabsKey, fetchImpl: deps?.fetchImpl });
     }

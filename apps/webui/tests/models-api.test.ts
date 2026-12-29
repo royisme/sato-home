@@ -58,8 +58,11 @@ describe("models api", () => {
     expect(rig.calls[0]?.url).toBe("/api/models?token=tok");
   });
 
-  it("checks the shape", () => {
+  it("checks the shape, including the optional local loaded name", () => {
     expect(isModelsSnapshot(SNAP)).toBe(true);
+    expect(isModelsSnapshot({ ...SNAP, stt: { ...SNAP.stt, loaded: "cohere-asr-nano-zh-en-fr-q8" } })).toBe(true);
+    expect(isModelsSnapshot({ ...SNAP, tts: { ...SNAP.tts, loaded: null } })).toBe(true);
+    expect(isModelsSnapshot({ ...SNAP, stt: { ...SNAP.stt, loaded: 3 } })).toBe(false);
     expect(isModelsSnapshot({ ...SNAP, self: { ...SNAP.self, model: 3 } })).toBe(false);
     expect(isModelsSnapshot({ ...SNAP, reviewer: { models: [] } })).toBe(false);
   });

@@ -24,6 +24,7 @@ export const configMeta = {
   "voice.tts": { group: "voice", risk: "normal", telegram: true },
   "voice.tts.provider": { group: "voice", risk: "normal", telegram: true },
   "voice.tts.model": { group: "voice", risk: "normal", telegram: true },
+  "voice.sttBatchModel": { group: "voice", risk: "normal", telegram: true },
   "voice.waitLineMs": { group: "voice", risk: "normal", telegram: true },
   controller: { group: "controller", risk: "normal", telegram: true },
   "controller.llm": { group: "controller", risk: "normal", telegram: true },

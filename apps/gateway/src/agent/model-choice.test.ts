@@ -157,7 +157,7 @@ test("switchMind compares the pick with the stored mind, so the brain's model is
 test("STT switches only its own setting and pairs with every built-in TTS choice", () => {
   const rig = modelRig("pi", { pairs: VOICE_PAIRS });
   const eleven = { provider: "elevenlabs", model: "scribe_v3_live" };
-  const cohere = { provider: "cohere-local", model: "cohere-transcribe-2.0" };
+  const cohere = { provider: "cohere-local", model: "cohere-local" };
   expect(rig.choice.sttChoices()).toEqual([eleven, PAIR.stt, cohere]);
   expect(rig.choice.voiceChoices()).toEqual([
     ...VOICE_PAIRS.map(({ tts }) => ({ stt: eleven, tts })),
@@ -189,6 +189,7 @@ test("switchTts and set_voice_provider accept dynamically discovered TTS models 
     controller: { choices: [LITE], active: LITE },
     task: { kind: "pi", allowlist: ["magpie/group/deepseek-flash"], current: "magpie/group/deepseek-flash" },
     voice: { pairs: [PAIR], active: PAIR },
+    elevenLabsAvailable: true,
     minds: { read: () => ({ mouth: LITE, mouthEnabled: true }), known: () => true },
     roles: { vision: { model: "magpie/minimax-cn/MiniMax-M3", allowlist: ["magpie/minimax-cn/MiniMax-M3"] } },
     catalog,
@@ -196,7 +197,7 @@ test("switchTts and set_voice_provider accept dynamically discovered TTS models 
   });
   const turbo = { provider: "elevenlabs", model: "eleven_v4_turbo" };
   const eleven = { provider: "elevenlabs", model: "scribe_v3_live" };
-  const cohere = { provider: "cohere-local", model: "cohere-transcribe-2.0" };
+  const cohere = { provider: "cohere-local", model: "cohere-local" };
   expect(choice.voiceChoices()).toEqual([
     { stt: eleven, tts: PAIR.tts }, { stt: eleven, tts: turbo },
     { stt: PAIR.stt, tts: PAIR.tts }, { stt: PAIR.stt, tts: turbo },

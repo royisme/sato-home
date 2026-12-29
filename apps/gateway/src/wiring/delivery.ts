@@ -32,7 +32,7 @@ export function wireDelivery(base: Base, tasks: Tasks, main: Main, jobs: Jobs, t
   const { loop, sentLog, telegramChannel } = channels;
   // What the night rule reads: the task's age and the owner's last message (s-quiet-1).
   const nightDeps = { database: db.database, presence: real.presence };
-  const delivery = createDelivery({ database: db.database, notifier: real.notifier, journal, wake: intake.wake, oneMind: turns.oneMind, threads, quiet: () => config.quietHours, nightFacts: (row) => nightFacts(nightDeps, row),
+  const delivery = createDelivery({ database: db.database, notifier: real.notifier, journal, wake: intake.wake, threads, quiet: () => config.quietHours, nightFacts: (row) => nightFacts(nightDeps, row),
     now: () => Date.now(), onStage: createStageLog("coordinator/delivery.ts"), ports: { telegram: telegramDeliveryPort(() => telegramChannel.telegram, sentLog, (error) => logStage("journal_failed", { message: messageOf(error) })),
       // A thread's wake turn goes into its Telegram topic, or nowhere (k-tgtopic-1).
       thread: (conv) => telegramChannel.threadPort(conv), get device() { return voiceRooms.device?.port(); }, get page() { return voiceRooms.page?.port(); },

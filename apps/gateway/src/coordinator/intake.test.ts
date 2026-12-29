@@ -1,24 +1,19 @@
-// Intake orders and retries turns, applies voice busy and cut rules, writes think rows only for the mouth, and gives one-mind voice a single brain turn and a wake held until idle (k-coord-1, k-voicebusy-1, k-handoff-1, k-onemind-1).
+// Intake orders and retries turns, applies voice busy and cut rules, writes think rows only for the mouth (its marks: intake-route.test.ts), and gives one-mind voice a single brain turn and a wake held until idle (k-coord-1, k-voicebusy-1, k-handoff-1, k-onemind-1).
 import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { getCurrentTools } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
-import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
+import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import { openDb } from "../db/open";
 import { turnStream } from "../agent/conversation-fixture";
 import { fakeConversation, testOwnerTurns } from "../../test/harness";
 import { createController, type TurnInput } from "../controller/turn";
-import { MOUTH_LINE } from "../controller/context";
 import { createJournal, PAGE_LINE_KINDS, type Conv, type Journal } from "./journal";
 import { createIntake, QUIET_TAIL_MS, type JudgeDecision } from "./intake";
 import { claimOwnerWords, clearOwnerWords, recentOwnerWords } from "../executor/owner-words";
 import { createReviewer } from "../executor/reviewer";
 import { TELEGRAM_TAG } from "../channels/telegram/telegram-tags";
-import { handOffTools } from "../controller/hand-off";
-import { createNotifier } from "../reach/notify";
-import { createDelivery } from "./delivery";
 
 /** A gate a scripted turn waits on until the test opens it. */
 const gate = () => {
@@ -333,7 +328,7 @@ test("a brain segment on device waits while the agent or the owner speaks and ta
     intake.wakeThrough({
       runWake: async (_conv, rowIds, _talk, hold) => {
         woke.push(rowIds);
-        const slot = await hold();
+        const slot = (await hold())!;
         slots.push(rowIds);
         slot.release();
       },
@@ -471,7 +466,8 @@ const voiceRig = (database: Awaited<ReturnType<typeof openDb>>["database"], scri
       thinks.push([conv, seq, text]);
       await script.onThink?.(conv, seq);
     },
-    ...(script.judge === undefined ? {} : { judge: script.judge }),
+    // By default every owner message wakes the brain, so a test that is not about waking says nothing of it.
+    judge: script.judge ?? (async () => ({ woken: true })),
     setTimer: clock.setTimer,
     clearTimer: clock.clearTimer,
     now: () => 7000,
@@ -481,10 +477,10 @@ const voiceRig = (database: Awaited<ReturnType<typeof openDb>>["database"], scri
       let said = "";
       for await (const delta of talk(100, `[wake] ${rowIds.join(",")}`, () => {})) said += delta;
       if (said === "") return;
-      const slot = await hold();
+      const slot = (await hold())!;
       log.push(`brain speaks ${said}`);
       try {
-        await script.speak?.(slot.controller!.signal);
+        await script.speak?.((slot.speech ?? slot.controller!).signal);
       } finally {
         slot.release();
       }
@@ -568,7 +564,7 @@ test("a oneMind device wake waits for quiet, holds the conversation with its con
     intake.wakeThrough({
       runWake: async (_conv, rowIds, talk, hold) => {
         woke.push(rowIds);
-        const slot = await hold();
+        const slot = (await hold())!;
         controller = slot.controller;
         try { await drain(talk(100, "wake", () => {})); }
         finally { slot.release(); ended.open(); }
@@ -611,8 +607,8 @@ test("an owner message while a wake turn thinks starts its mouth turn at once", 
   }
 });
 
-test("the mouth's input carries the start of the running wake turn", async () => {
-  // Purpose (k-mind-1 item e): a mouth turn with no brain running carries an empty mouth, one beside a thinking brain carries its start.
+test("the mouth's input carries the state of the running wake turn", async () => {
+  // Purpose (k-mind-1 item e, k-mouthroute-1): a mouth turn with no brain running is told of none, one beside a thinking brain gets its start and that it works on no words of the owner.
   const db = await openDb(":memory:");
   try {
     const brain = gate();
@@ -620,9 +616,9 @@ test("the mouth's input carries the start of the running wake turn", async () =>
     await drain(rig.intake.owner("device", "before"));
     await rig.intake.wake("device", ["r1"]);
     await drain(rig.intake.owner("device", "during"));
-    expect(rig.inputs.filter((input) => !input.text.startsWith("[wake]")).map((input) => [input.text, input.mouth])).toEqual([
-      ["before", { woken: true }],
-      ["during", { woken: true, thinkingSince: 7000 }],
+    expect(rig.inputs.filter((input) => !input.text.startsWith("[wake]")).map((input) => [input.text, input.mouth?.brain])).toEqual([
+      ["before", undefined],
+      ["during", { since: 7000, words: [], finished: false, queued: [] }],
     ]);
     brain.open();
   } finally {
@@ -689,8 +685,8 @@ test("a brain segment waits after the mouth's text ends until the channel report
   }
 });
 
-test("owner words cut a brain turn that speaks, and do not stop one that thinks", async () => {
-  // Purpose (k-mind-1 item d): the brain's controller is in `running` only while it holds the slot.
+test("owner words stop the speech of a brain turn, never the turn, thinking or speaking (k-cutwork-1)", async () => {
+  // Purpose: what is in `running` while a segment holds the slot is that segment's speech, so a cut ends it and the brain works on.
   const db = await openDb(":memory:");
   try {
     const brain = gate();
@@ -703,7 +699,7 @@ test("owner words cut a brain turn that speaks, and do not stop one that thinks"
     await tick();
     expect(rig.log.at(-1)).toBe("brain speaks brain words");
     expect(await drain(rig.intake.owner("device", "while it speaks"))).toBe("[SILENT]");
-    expect(wake.signal.aborted).toBe(true);
+    expect(wake.signal.aborted).toBe(false);
     expect(rig.log.at(-1)).toBe("mouth while it speaks");
   } finally {
     await db.close();
@@ -741,16 +737,13 @@ test("a telegram owner turn is a brain turn with its tools and enqueues no think
   }
 });
 
-test("a message the brain is not woken for writes no think row, and the mouth's input says so", async () => {
-  // Purpose (k-jev-1 item 4): the judge's false is the mouth's `woken: false` and no think row; its true keeps both as before.
+test("a message the brain is not woken for writes no think row", async () => {
+  // Purpose (k-jev-1 item 4): the judge's false with an unmarked reply gives no think row; its true gives one.
   const db = await openDb(":memory:");
   try {
     const rig = voiceRig(db.database, { judge: async (_conv, _seq, text) => ({ woken: text !== "hi" }) });
     expect(await drain(rig.intake.owner("device", "hi"))).toBe("re:hi");
     expect(await drain(rig.intake.owner("device", "weather?"))).toBe("re:weather?");
-    expect(rig.inputs.map((input) => [input.text, input.mouth?.woken])).toEqual([["hi", false], ["weather?", true]]);
-    expect(typeof rig.inputs[0]!.mouth?.handOff).toBe("function");
-    expect(rig.inputs[1]!.mouth?.handOff).toBeUndefined();
     expect(rig.thinks).toEqual([["device", 2, "weather?"]]);
   } finally {
     await db.close();
@@ -799,191 +792,19 @@ test("an abort during the judge starts no mouth turn and writes no think row, al
   }
 });
 
-test("the mouth hand-off writes exactly one think row at the reply's end and delivery carries its note (k-handoff-1)", async () => {
-  for (const scenario of [{ judged: false, hand: true }, { judged: false, hand: false }, { judged: true, hand: false }, { judged: undefined, hand: false }]) {
-    const db = await openDb(":memory:");
-    try {
-      const journal = createJournal(db.database);
-      const quiet = { start: "22:00", end: "08:00", timeZone: "UTC" };
-      const notifier = createNotifier({ database: db.database, quiet, now: () => 0 });
-      let offered = false;
-      const intake = createIntake({
-        journal,
-        ...(scenario.judged === undefined ? {} : { judge: async () => ({ woken: scenario.judged === true }) }),
-        talk: async function* (input) {
-          const handOff = input.mouth?.handOff;
-          offered = handOff !== undefined;
-          if (scenario.hand && handOff !== undefined) {
-            const result = await handOffTools(handOff).run({ type: "toolCall", id: "h1", name: "hand_to_brain", arguments: { note: "check state" } }, 1);
-            expect(result.receipt).toBe("accepted");
-          }
-          yield "reply";
-          // The callback changes only the flag; no row is enqueued while the mouth still replies.
-          expect(await notifier.list()).toHaveLength(0);
-          await journal.add({ kind: "agent_said", conv: input.conv, payload: { reply_to: input.seq, full: "reply", heard: "reply", mind: "mouth", ...(scenario.hand ? { handed: true, note: "check state" } : {}) } });
-        },
-        think: async (conv, seq, text) => {
-          expect((await rows(db.database)).at(-1)!.kind).toBe("agent_said");
-          await notifier.enqueue({ id: `think-${seq}`, taskId: `think:${seq}`, revision: 0, kind: "think", priority: 2, conv, text });
-        },
-      });
-      expect(await drain(intake.owner("device", "owner words"))).toBe("reply");
-      expect(offered).toBe(scenario.judged === false);
-      const notifications = await notifier.list();
-      expect(notifications).toHaveLength(scenario.hand || scenario.judged !== false ? 1 : 0);
-      if (scenario.hand) {
-        const delivery = createDelivery({
-          database: db.database, notifier, journal, wake: async () => {},
-          ports: { telegram: { send: async () => ({ ok: true }) }, device: { send: async () => ({ ok: true }) } },
-          quiet: () => quiet, nightFacts: async (row) => ({ kind: row.kind }), now: () => 0, onStage: () => {},
-        });
-        let brainInput = "";
-        await delivery.runWake("device", [notifications[0]!.id], async function* (_seq, text) { brainInput = text; }, async () => ({ release: () => {} }));
-        expect(brainInput).toContain("Your mouth handed these words to you with this note:\ncheck state");
-      }
-    } finally {
-      await db.close();
-    }
-  }
-});
-
-test("a cut before hand-off preserves the judge's wake; after hand-off both cut paths keep handed and note (k-handoff-1)", async () => {
-  for (const { judged, hand } of [{ judged: false, hand: false }, { judged: false, hand: true }, { judged: true, hand: false }]) {
-    for (const throws of [false, true]) {
-      const db = await openDb(":memory:");
-      try {
-        const started = gate();
-        const thinks: number[] = [];
-        const intake = createIntake({
-          journal: createJournal(db.database), judge: async () => ({ woken: judged }),
-          think: async (_conv, seq) => { thinks.push(seq); },
-          talk: async function* (input) {
-            expect(typeof input.mouth?.handOff).toBe(judged ? "undefined" : "function");
-            if (hand) input.mouth?.handOff?.("check state");
-            yield "part";
-            const cut = aborted(input.signal);
-            started.open();
-            await cut;
-            if (throws) throw new Error("aborted");
-          },
-        });
-        const answer = drain(intake.owner("page", "owner words"));
-        await started.opened;
-        await intake.abort("page");
-        expect(await answer).toBe("part");
-        expect(thinks).toEqual(hand || judged ? [1] : []);
-        const written = await rows(db.database);
-        expect(JSON.parse(written.at(-1)!.payload)).toEqual({
-          reply_to: 1, full: "part", heard: "", interrupted: true, mind: "mouth",
-          ...(hand ? { handed: true, note: "check state" } : {}),
-        });
-      } finally {
-        await db.close();
-      }
-    }
-  }
-});
-
-for (const outcome of ["retry", "cut", "retry-cut"] as const) {
-  test(`a silent hand-off keeps its note and one think row through ${outcome} (k-handoff-1)`, async () => {
-    // Purpose: run the real intake/controller seam through a provider failure or abort before speech; no model is called.
-    const db = await openDb(":memory:");
-    const home = mkdtempSync(join(tmpdir(), "ha-handoff-"));
-    try {
-      const journal = createJournal(db.database);
-      const notifier = createNotifier({ database: db.database, quiet: { start: "22:00", end: "08:00", timeZone: "UTC" }, now: () => 0 });
-      const faux = fauxProvider();
-      const models = createModels();
-      models.setProvider(faux.provider);
-      const model = faux.getModel();
-      const ready = gate();
-      const cut = outcome !== "retry";
-      const retry = outcome !== "cut";
-      const note = "check the current state";
-      // pi-ai/providers/faux.ts emits error events for error/aborted messages and honors the request signal.
-      faux.setResponses([
-        fauxAssistantMessage([fauxToolCall("hand_to_brain", { note })], { stopReason: "toolUse" }),
-        ...(retry ? [fauxAssistantMessage([], { stopReason: "error", errorMessage: "round 2 failed" })] : []),
-        async (_context, options) => {
-          if (cut) {
-            ready.open();
-            await aborted(options!.signal!);
-          }
-          return fauxAssistantMessage("reply");
-        },
-      ]);
-      const offered: (string[] | undefined)[] = [];
-      const prompts: string[] = [];
-      const controller = createController({
-        context: { label: (conv: string) => conv,
-          journal, system: () => "SYSTEM", threads: () => [], tasksLine: async () => undefined,
-          deferredLine: async () => undefined, timeZone: "UTC", now: () => 0,
-        },
-        tools: { forTurn: async () => { throw new Error("mouth cannot get brain tools"); } },
-        journal, controller: () => ({ provider: model.provider, model: model.id, thinking: "off" }),
-        models: {
-          getModel: (provider, id) => models.getModel(provider, id),
-          streamSimple: (given, context, options) => {
-            // pi's agent loop declares the tools in the transcript, not in `context.tools` (k-agentloop-1).
-            const names = getCurrentTools(context.messages).map((tool) => tool.name);
-            offered.push(names.length === 0 ? undefined : names);
-            prompts.push(JSON.stringify(context.messages));
-            return models.streamSimple(given, context, options);
-          },
-        },
-        promptDir: home, now: () => 0, onStage: () => {},
-      });
-      const inputs: TurnInput[] = [];
-      let judged = 0;
-      let thinks = 0;
-      const intake = createIntake({
-        journal, judge: async () => { judged += 1; return { woken: false }; },
-        talk: (input) => { inputs.push(input); return controller.talk(input); },
-        think: async (conv, seq, text) => {
-          thinks += 1;
-          expect((await rows(db.database)).at(-1)!.kind).toBe("agent_said");
-          await notifier.enqueue({ id: `think-${seq}`, taskId: `think:${seq}`, revision: 0, kind: "think", priority: 2, conv, text });
-        },
-      });
-      const answer = drain(intake.owner("device", "owner words"));
-      if (cut) {
-        await ready.opened;
-        expect(await notifier.list()).toHaveLength(0);
-        await intake.abort("device");
-      }
-      expect(await answer).toBe(cut ? "" : "reply");
-      expect(judged).toBe(1);
-      // k-cachewindow-1: the mouth's rounds after the accepted hand-off still declare the tool.
-      expect(offered).toEqual(retry ? [["hand_to_brain"], ["hand_to_brain"], ["hand_to_brain"]] : [["hand_to_brain"], ["hand_to_brain"]]);
-      if (retry) {
-        expect(inputs[1]!.mouth).toEqual({ woken: true, handed: { note } });
-        expect(prompts[2]).toContain(MOUTH_LINE);
-      }
-      const written = await rows(db.database);
-      expect(written.map((row) => row.kind)).toEqual(retry ? ["owner_said", "turn_failed", "agent_said"] : ["owner_said", "agent_said"]);
-      expect(JSON.parse(written.at(-1)!.payload)).toEqual({
-        reply_to: 1, full: cut ? "" : "reply", heard: cut ? "" : "reply", interrupted: cut, mind: "mouth", handed: true, note,
-      });
-      expect(thinks).toBe(1);
-      expect((await notifier.list()).map((row) => [row.kind, row.taskId])).toEqual([["think", "think:1"]]);
-    } finally {
-      rmSync(home, { recursive: true, force: true });
-      await db.close();
-    }
-  });
-}
-
-test("the judge runs once on the first attempt: a failed turn runs again with the same woken", async () => {
+test("the judge runs once on the first attempt: a failed turn runs again and its answer stands", async () => {
   // Purpose (k-jev-1 item 4): the retry of a failed mouth turn neither asks the judge again nor wakes the brain it left asleep.
   const db = await openDb(":memory:");
   try {
     let judged = 0;
-    const woken: (boolean | undefined)[] = [];
+    let attempts = 0;
+    const thinks: number[] = [];
     let failed = false;
     const intake = createIntake({
       journal: createJournal(db.database),
-      talk: async function* (input) {
-        woken.push(input.mouth?.woken);
+      think: async (_conv, seq) => { thinks.push(seq); },
+      talk: async function* () {
+        attempts += 1;
         if (!failed) { failed = true; throw new Error("model call failed"); }
         yield "ok";
       },
@@ -991,7 +812,8 @@ test("the judge runs once on the first attempt: a failed turn runs again with th
     });
     expect(await drain(intake.owner("device", "hi"))).toBe("ok");
     expect(judged).toBe(1);
-    expect(woken).toEqual([false, false]);
+    expect(attempts).toBe(2);
+    expect(thinks).toEqual([]);
   } finally {
     await db.close();
   }

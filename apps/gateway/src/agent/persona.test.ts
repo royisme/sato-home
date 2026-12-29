@@ -18,6 +18,7 @@ import {
   botFileText,
   botName,
   buildInstructions,
+  buildMouthInstructions,
   createPersonaRefresher,
   ensurePersona,
   HOST_PREFIX,
@@ -167,6 +168,23 @@ test("loadPersona reads SOUL, IDENTITY, USER and MEMORY under their headings, in
     expect(order.every((at) => at >= 0)).toBe(true);
     // README.md is operating notes for the owner, not prompt text.
     expect(text).not.toContain("never loaded");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a mouth turn's system text is its own paragraph, then SOUL, IDENTITY and USER, with no index and no host prefix (k-mouthroute-1)", () => {
+  // Purpose: prove the mouth reads who it is and who the owner is, and none of the brain's contracts of tools and memory.
+  const { root, live } = templateWith();
+  try {
+    write(join(live, "MEMORY.md"), "# MEMORY\n\n- [[build]] the build notes\n");
+    write(join(live, "SOUL.md"), "# SOUL\n\ncalm and quick\n");
+    write(join(live, "USER.md"), "# USER\n\n- Call them Roy\n");
+    write(join(live, "IDENTITY.md"), "# IDENTITY\n\n- Name: Jarvis\n");
+    expect(buildMouthInstructions(live)).toBe(`You are the owner's agent on this Mac. The owner talks with you by voice here and by text on Telegram. You have two minds and one voice: your mouth answers at once and has no tools; your brain thinks and has your tools, your notes, your tasks and your other conversations. The owner hears both as you. You are the mouth now, and your reply is read aloud.\n\n${loadPersona(live, () => {}, ["SOUL.md", "IDENTITY.md", "USER.md"])}`);
+    expect(buildMouthInstructions(live)).toContain("calm and quick");
+    expect(buildMouthInstructions(live)).not.toContain("the build notes");
+    expect(buildMouthInstructions(live)).not.toContain(HOST_PREFIX);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

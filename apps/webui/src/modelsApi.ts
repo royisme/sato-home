@@ -15,8 +15,8 @@ export type ModelsSnapshot = {
   judge: { model: string; options: string[] };
   task: { kind: string; model: string; editable: boolean; options: string[] };
   vision: { model: string; options: string[] };
-  stt: { provider: string; model: string; options: string[] };
-  tts: { provider: string; model: string; options: string[] };
+  stt: { provider: string; model: string; loaded?: string | null; options: string[] };
+  tts: { provider: string; model: string; loaded?: string | null; options: string[] };
   webSearch: {
     engine: string;
     model: string;
@@ -43,6 +43,8 @@ const isBool = (value: unknown): value is boolean => typeof value === "boolean";
 const hasOptions = (value: unknown): value is Record<string, unknown> & { options: string[] } =>
   isObject(value) && isStrings(value.options);
 const isRef = (value: unknown): boolean => isObject(value) && isString(value.provider) && isString(value.model);
+const hasLoaded = (value: unknown): boolean =>
+  isObject(value) && (!("loaded" in value) || value.loaded === null || isString(value.loaded));
 
 export const isModelsSnapshot = (value: unknown): value is ModelsSnapshot => {
   if (!isObject(value)) return false;
@@ -68,8 +70,10 @@ export const isModelsSnapshot = (value: unknown): value is ModelsSnapshot => {
     isString(vision.model) &&
     hasOptions(stt) &&
     isRef(stt) &&
+    hasLoaded(stt) &&
     hasOptions(tts) &&
     isRef(tts) &&
+    hasLoaded(tts) &&
     isObject(webSearch) &&
     isString(webSearch.engine) &&
     isString(webSearch.model) &&

@@ -50,7 +50,16 @@ export type ReportSession = {
   on(event: "user_state_changed" | "agent_state_changed", listener: (ev: { newState: string }) => void): unknown;
   on(
     event: "conversation_item_added",
-    listener: (ev: { item: { type: string; role?: string; interrupted?: boolean; textContent?: string; extra?: Record<string, unknown> } }) => void,
+    listener: (ev: {
+      item: {
+        type: string;
+        role?: string;
+        interrupted?: boolean;
+        textContent?: string;
+        extra?: Record<string, unknown>;
+        metrics?: { ttsNodeTtfb?: number; e2eLatency?: number };
+      };
+    }) => void,
   ): unknown;
 };
 
@@ -186,10 +195,24 @@ export function bindReports(
 
   session.on("conversation_item_added", (ev) => {
     const { item } = ev;
-    if (item.type !== "message" || item.role !== "assistant" || item.interrupted !== true) return;
+    if (item.type !== "message" || item.role !== "assistant") return;
     // The reply names its own owner row (d-issues-2, #135); an item with no stamp writes nothing.
     const seq = item.extra?.[REPLY_TO_EXTRA];
     if (typeof seq !== "number") return;
+    // k-voiceturn-1: the sound side of the reply, written before the interrupted-only heard path. e2eLatency
+    // is the first sound in seconds from the owner's last word; ttsNodeTtfb is the first piece's speech duration.
+    const e2eLatency = item.metrics?.e2eLatency;
+    if (typeof e2eLatency === "number") {
+      const ttsNodeTtfb = item.metrics?.ttsNodeTtfb;
+      deps.onStage("voice_sound", {
+        room: roomName,
+        seq,
+        ...(typeof ttsNodeTtfb === "number" ? { tts_ms: Math.round(ttsNodeTtfb * 1000) } : {}),
+        sound_ms: Math.round(e2eLatency * 1000),
+        interrupted: item.interrupted === true,
+      });
+    }
+    if (item.interrupted !== true) return;
     const text = item.textContent ?? "";
     const finish = deps.heard?.last();
     const heard = finish?.interrupted === true && deps.heard !== undefined ? heardPart(text, finish.played, deps.heard.rate.rate()) : text;

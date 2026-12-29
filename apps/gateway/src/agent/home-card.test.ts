@@ -11,7 +11,7 @@ import { TELEGRAM_FRESH_MS } from "../ops/health";
 import { COMMAND_MENU, pageCard, telegramCard } from "../../test/fixtures/channels";
 import { setup } from "./conversation-fixture";
 import { openConversation } from "./conversation";
-import { buildHomeCard, startPersona, type HomeCardDeps } from "./home-card";
+import { buildHomeCard, buildMouthCard, startPersona, type HomeCardDeps } from "./home-card";
 
 const NOW = 10_000_000;
 const PAGE_NOTES = [
@@ -68,6 +68,15 @@ test("the page's card states how the agent's words reach the owner, exactly once
   for (const note of PAGE_NOTES) {
     expect(built.text.split("\n").filter((line) => line === note)).toHaveLength(1);
   }
+});
+
+test("a mouth turn's card is its own channel's notes and the quiet hours, with no task fact (k-mouthroute-1)", () => {
+  // Purpose: prove the mouth reads the live facts of the channel it speaks in, never another channel's, and only the quiet hours when that channel is not there.
+  const cards = { page: () => pageCard(() => false), device: () => ({ name: "Board", state: "in its room", notes: ["Board facts.", "More."] }) };
+  const quiet = `Quiet hours: ${config.quietHours.start}-${config.quietHours.end} (${config.quietHours.timeZone}).`;
+  expect(buildMouthCard("page", { config, cards })).toBe([...PAGE_NOTES, quiet].join("\n"));
+  expect(buildMouthCard("device", { config, cards })).toBe(["Board facts.", "More.", quiet].join("\n"));
+  expect(buildMouthCard("device", { config, cards: { page: cards.page } })).toBe(quiet);
 });
 
 test("a third channel supplies its own state line under Channels and notes after the model", () => {

@@ -1,17 +1,20 @@
 // The context of a controller turn (k-coord-1, design 6.1), built from the store at turn start:
 // the system text is the host prefix and the persona; the messages are this conversation's history,
 // then one user message with what changes each turn (the host card included) and the trigger
-// (k-stableprefix-1). The labels below are the only host text and state facts, never steps.
+// (k-stableprefix-1). A mouth turn has its own view, `controller/mouth-view.ts` (k-mouthroute-1).
+// The labels below are the only host text and state facts, never steps.
 //
 // Caller: `controller/turn.ts`. A test passes a fake journal and fixed lines.
 
 import type { Conv, EventKind, Journal, JournalEvent, OtherLine, PendingLines } from "../coordinator/journal";
+import { twoMinds, unheardLine } from "../coordinator/heard";
 import { isSilentReply, isThread, saidText } from "../coordinator/journal";
 import type { NamedFile } from "../agent/deliverables";
 import type { RecallCueInput } from "../coordinator/recall-cue";
 import { recentNotes } from "../agent/recent-notes";
 import { localStamp } from "../ops/wake";
 import type { VoiceTone } from "../types";
+import { buildMouthContext, type BrainState, type MouthViewDeps } from "./mouth-view";
 
 /** The history budget in characters for the mouth alone (k-mouthswitch-1). */
 export const VOICE_HISTORY_CHARS = 32000;
@@ -43,7 +46,7 @@ export type WakeLater = { conv: Conv; wakeSeq: number; at: number };
 export type WakeEvent =
   | { kind: "completed" | "failed"; taskId: string; title: string | null; at: number; text: string; files: string[]; named: NamedFile[]; spoken?: WakeSpoken }
   | { kind: "finding"; taskId: string; title: string | null; at: number; text: string; spoken?: WakeSpoken }
-  | { kind: "think"; at: number; ownerAt?: number; text: string; tone?: VoiceTone; mouth?: { text: string; cut: boolean; note?: string }; laterWake?: WakeLater; spoken?: WakeSpoken }
+  | { kind: "think"; at: number; ownerAt?: number; text: string; tone?: VoiceTone; mouth?: { text: string; cut: boolean }; laterWake?: WakeLater; spoken?: WakeSpoken }
   | { kind: "reminder" | "note" | "self_input"; at: number; text: string; spoken?: WakeSpoken };
 
 /** The first sentence of every wake turn's closing (d-pagetext-1): `wakeFacts` cuts a wake's facts at it, so the page shows the events without the instruction to the model. */
@@ -103,7 +106,6 @@ const eventBody = (event: WakeEvent, timeZone: string): string => {
     return [`[event] Speech-to-text heard this at ${heardClock}:`, event.text,
       ...(event.tone === undefined ? [] : [toneLine(event.tone)]),
       ...ending,
-      ...(event.mouth?.note === undefined ? [] : ["Your mouth handed these words to you with this note:", event.mouth.note]),
       ...laterLine,
     ].join("\n");
   }
@@ -120,15 +122,6 @@ const eventBlock = (event: WakeEvent, timeZone: string): string => {
 
 /** The brain's line in an owner conversation's wake turn (k-mind-1): a fact of delivery, not a step. */
 export const BRAIN_LINE = "[mind] You are answering as your brain: with your tools, after thinking. While you think, your mouth answers the owner at once; your reply is told when this conversation is next quiet, after anything said meanwhile.";
-
-/** The mouth's line (k-mind-1). */
-export const MOUTH_LINE = "[mind] You are answering as your mouth: at once, with no tools; the tools named here are your brain's. Your brain gets these words, with the same context, when this reply ends; what it says reaches the owner after this reply.";
-
-/** The mouth's line when the brain is not woken for these words (k-jev-1). */
-export const MOUTH_ALONE_LINE = "[mind] You are answering as your mouth: at once, with no tools; the tools named here are your brain's. Your brain is not woken for these words.";
-
-/** The mouth's line when its hand-off tool is offered (k-handoff-1). */
-export const MOUTH_HANDOFF_LINE = "[mind] You are answering as your mouth: at once; the tools named here are your brain's, and yours is only hand_to_brain. Your brain is not woken for these words; hand_to_brain gives them to it, and what it says reaches the owner after this reply.";
 
 /** The one voice mind's line (k-onemind-1): how voice delivers words, a fact and not a step. */
 export const VOICE_LINE = "[voice] Your reply is spoken aloud sentence by sentence as you write it: what you write before a tool call is heard while the tool runs, and while you only think or call tools the owner hears silence.";
@@ -173,33 +166,29 @@ const WHO: Partial<Record<EventKind, string>> = { owner_said: "owner", agent_sai
 
 export type ContextDeps = {
   oneMind?(): boolean;
+  /** A maintenance turn, whose reply nobody hears: it gets no spoken-reply line. */
+  silentTurn?: true;
   /** `pending` is optional: with it, a summary row carries the gap fact of the lines between it and the window (k-idlefacts-1). */
   journal: Pick<Journal, "history" | "others" | "since"> & Partial<Pick<Journal, "pending">>;
-  /** `buildInstructions(...)` with the arguments `run.ts` gives it, called once per turn; a thread's turn carries the thread's own text last (k-thread-1), and a bot's turn is given the bot (k-bot-1). */
-  system(conv: Conv, identity?: string): string;
+  /** `buildInstructions(...)` with the arguments `run.ts` gives it, called once per turn; a thread's turn carries the thread's own text last (k-thread-1), and a bot's turn is given the bot (k-bot-1). A mouth turn asks for the mouth's text (`buildMouthInstructions`, k-mouthroute-1). */
+  system(conv: Conv, identity?: string, mind?: "mouth"): string;
   /** The agent's threads, oldest first, each as it names one: `thread:<name>` (`threads.list()` through `label`, k-thread-1, k-spaceid-1). */
   threads(): string[];
   /** The text that names a conversation (`threads.label`, k-spaceid-1): a thread's key never reaches the turn. */
   label(conv: Conv): string;
   /** The bots that speak in this conversation (`membersOf`, k-bot-1): empty outside a thread or with none. */
   members?(conv: Conv): string[];
-  /** The persona's `memory/` directory; a brain turn reads today's and the two prior local days' notes from it (d-recentnotes-1), and a mouth turn skips it. */
+  /** The persona's `memory/` directory; a turn reads today's and the two prior local days' notes from it (d-recentnotes-1). */
   memoryDir?: string;
   /** Today's `[tasks]` line (`agent/tasks-line.ts`); undefined for no tasks. */
   tasksLine(): Promise<string | undefined>;
   /** Today's deferred-tools line (`agent/tool-catalog.ts`) of the tools this conversation's turn may load; undefined when none. */
   deferredLine(conv: Conv): Promise<string | undefined>;
-  /** The current feature catalog (`agent/features.ts`), read once per turn (k-ctltools-1). */
-  features?(): string[];
-  /**
-   * The bounded feature index (`agent/features.ts` `featureIndex`), read once per brain turn:
-   * when present it is the brain's `[features]` fact verbatim (undefined for no features), and a
-   * mouth turn never calls it and keeps the name-only `features` line (evo-a3).
-   */
+  /** The bounded feature index (`agent/features.ts` `featureIndex`), the `[features]` fact verbatim (evo-a3); undefined for no features. */
   featureIndex?(): string | undefined;
-  /** The bounded skill index (`agent/skill-index.ts` `skillIndex`), read once per brain turn and never by a mouth turn (k-skillindex-1); undefined for no skills. */
+  /** The bounded skill index (`agent/skill-index.ts` `skillIndex`), read once per turn (k-skillindex-1); undefined for no skills. */
   skillIndex?(): string | undefined;
-  /** The bounded topic-note index (`agent/topic-index.ts` `topicIndex`), read once per brain turn and never by a mouth turn (k-topicindex-1); undefined for no topic notes. */
+  /** The bounded topic-note index (`agent/topic-index.ts` `topicIndex`), read once per turn (k-topicindex-1); undefined for no topic notes. */
   topicIndex?(): string | undefined;
   /** The host card (`agent/home-card.ts`), read once per turn: live state, so a fact of the turn and never system text (k-stableprefix-1). */
   card?(): string;
@@ -211,7 +200,7 @@ export type ContextDeps = {
   recallCue?(input: RecallCueInput): Promise<string | undefined>;
   timeZone: string;
   now(): number;
-};
+} & Pick<MouthViewDeps, "mouthCard">;
 
 export type TurnContext = {
   system: string;
@@ -284,7 +273,10 @@ export async function buildContext(
     tone?: VoiceTone;
     /** The channel speaks this reply (a Telegram voice note answered in `voice` mode); `device` and `page` are spoken by their conversation. */
     spoken?: true;
-    mouth?: { woken: boolean; thinkingSince?: number; handOff?: (note?: string) => void };
+    /** Set on a mouth turn (k-mind-1): `brain` is what the running brain turn does (k-mouthroute-1). */
+    mouth?: { brain?: BrainState };
+    /** The mode a voice wake was admitted in (k-cutwork-1); absent: the live switch. */
+    oneMind?: boolean;
     /** The bot this turn speaks as (k-bot-1); absent: the butler. */
     identity?: string;
     /** A host-started turn with no owner words (a wake, a maintenance turn): it never asks for a recall cue. */
@@ -292,10 +284,21 @@ export async function buildContext(
   },
 ): Promise<TurnContext> {
   const identity = trigger.identity ?? "butler";
+  // A row from the trigger on stays only when it is a `summary` or a reply to these words (d-mouthorder-1):
+  // a later mouth reply to later words would otherwise sit before the trigger and flip the order next turn.
+  const keptOf = (rows: JournalEvent[]): JournalEvent[] => rows.filter((event) =>
+    event.kind === "summary" || event.seq < trigger.seq || (event.kind === "agent_said" && event.payload.reply_to === trigger.seq));
+  if (trigger.mouth !== undefined) {
+    const { mouth, tone, ...given } = trigger;
+    return buildMouthContext(deps, conv, { ...given, ...mouth, ...(tone === undefined ? {} : { tone: toneLine(tone) }) },
+      keptOf(await deps.journal.history(conv, historyChars(true))), (event) => historyMessage(event, deps.timeZone, identity).text);
+  }
+  // Read once: a voice wake brings the mode it was admitted in (k-cutwork-1).
+  const oneMind = trigger.oneMind ?? deps.oneMind?.();
   const system = deps.system(conv, trigger.identity);
   const clock = (at: number) => localStamp(at, deps.timeZone).slice(-5);
   const [history, others, since, tasks, deferred, agenda, pending] = await Promise.all([
-    deps.journal.history(conv, historyChars(trigger.mouth !== undefined)),
+    deps.journal.history(conv, historyChars(false), oneMind),
     deps.journal.others(conv, OTHERS_ROWS, OTHERS_CUT),
     deps.journal.since(conv),
     deps.tasksLine(),
@@ -324,42 +327,21 @@ export async function buildContext(
         "[since] Task events since your last reply here, oldest first:",
         ...since.slice(-SINCE_ROWS).map((event) => `${clock(event.at)} task ${event.task} ${event.kind}: ${taskText(event).slice(0, SINCE_CUT)}`),
       ].join("\n");
-  const features = deps.features?.() ?? [];
-  // The bounded index is a brain-only fact in this last message (evo-a3): a mouth turn keeps the
-  // name-only line, and neither touches the system text or the history prefix.
-  const indexText = trigger.mouth === undefined ? deps.featureIndex?.() : undefined;
-  const featuresText = trigger.mouth === undefined && deps.featureIndex !== undefined
-    ? indexText
-    : features.length === 0 ? undefined : `[features] Your features, run inside a task: ${features.join(", ")}`;
-  // The skill index sits beside it on brain turns only, outside the system text (k-skillindex-1).
-  const skillsText = trigger.mouth === undefined ? deps.skillIndex?.() : undefined;
-  // The topic-note index follows it on brain turns only, outside the system text (k-topicindex-1).
-  const topicsText = trigger.mouth === undefined ? deps.topicIndex?.() : undefined;
   const threads = deps.threads();
   const members = deps.members?.(conv) ?? [];
-  // Daily notes sit in the trailing facts message only on brain turns, keeping the L0 prefix and mouth turns untouched (d-recentnotes-1).
-  const notes = trigger.mouth === undefined && deps.memoryDir !== undefined
+  // Daily notes sit in the trailing facts message, keeping the L0 prefix untouched (d-recentnotes-1).
+  const notes = deps.memoryDir !== undefined
     ? recentNotes(deps.memoryDir, new Date(deps.now()))
     : undefined;
   const notesBlock = notes === undefined || notes.text === "" ? undefined : `${NOTES_LINE}\n${notes.text}`;
   // Another member's reply to these words (k-bot-1): read after them, in seq order.
   const replied = (event: JournalEvent): boolean => event.kind === "agent_said" && speakerName(event) !== identity && event.payload.reply_to === trigger.seq;
-  // A row from the trigger on stays only when it is a `summary` or a reply to these words (d-mouthorder-1):
-  // a later mouth reply to later words would otherwise sit before the trigger and flip the order next turn.
-  const toTrigger = (event: JournalEvent): boolean => event.kind === "agent_said" && event.payload.reply_to === trigger.seq;
-  const kept = history.filter((event) => event.kind === "summary" || event.seq < trigger.seq || toTrigger(event));
+  const kept = keptOf(history);
   const replies = kept.filter(replied);
-  // The one fact in which the two minds differ (k-mind-1): the mouth's line, with how long its brain has been thinking.
-  const thinkingSince = trigger.mouth?.thinkingSince;
-  const thinkingFor = thinkingSince === undefined ? undefined : `${clock(thinkingSince)} (${Math.floor((deps.now() - thinkingSince) / 1000)} s)`;
-  const unwokenLine = trigger.mouth?.handOff === undefined ? MOUTH_ALONE_LINE : MOUTH_HANDOFF_LINE;
-  const mindLine = trigger.mouth === undefined
-    ? (conv === "device" || conv === "page") && deps.oneMind?.() === true ? VOICE_LINE : undefined
-    : trigger.mouth.woken
-      ? thinkingFor === undefined ? MOUTH_LINE : `${MOUTH_LINE} Your brain has been thinking since ${thinkingFor} about earlier lines; it gets these words after that.`
-      : thinkingFor === undefined ? unwokenLine : `${unwokenLine} Your brain has been thinking since ${thinkingFor} about earlier lines.`;
-  // A brain owner turn alone asks for the recall cue (k-recall-cue-1); a mouth, wake or host turn never does.
-  const ownerTurn = trigger.mouth === undefined && trigger.wake === undefined && trigger.text.trim() !== "" && !trigger.text.includes(WAKE_HOST_START);
+  const marked = twoMinds(conv, oneMind);
+  const voiceLine = (conv === "device" || conv === "page") && oneMind === true && deps.silentTurn !== true ? VOICE_LINE : undefined;
+  // An owner turn alone asks for the recall cue (k-recall-cue-1); a wake or host turn never does.
+  const ownerTurn = trigger.wake === undefined && trigger.text.trim() !== "" && !trigger.text.includes(WAKE_HOST_START);
   const recall = ownerTurn && deps.recallCue !== undefined
     ? await deps.recallCue({ conv, triggerText: trigger.text, triggerSeq: trigger.seq, visibleHistory: kept, visibleText: [...kept.map(saidText), ...(notes === undefined ? [] : [notes.text])].join("\n") })
     : undefined;
@@ -368,9 +350,10 @@ export async function buildContext(
   const named: [string, string | undefined][] = [
     ["card", deps.card?.()],
     ["conversation", CONVERSATION_LINE],
-    ["features", featuresText],
-    ["skills", skillsText],
-    ["topics", topicsText],
+    // The bounded indexes are facts of this message, outside the system text (evo-a3, k-skillindex-1, k-topicindex-1).
+    ["features", deps.featureIndex?.()],
+    ["skills", deps.skillIndex?.()],
+    ["topics", deps.topicIndex?.()],
     ["threads", threads.length === 0 ? undefined : `[threads] Your threads: ${threads.join(", ")}.`],
     ["members", members.length === 0 ? undefined : `[members] This thread's members: butler, ${members.join(", ")}. You speak as ${identity}. A line of another member starts with its name in brackets.`],
     ["notes", notesBlock],
@@ -383,7 +366,7 @@ export async function buildContext(
     // The speech engine's facts, only for a turn whose reply is spoken, directly before the mind
     // line (k-speechfacts-1).
     ["speech", speechLine],
-    ["mind", mindLine],
+    ["mind", voiceLine],
     // The channel's own tag (its medium, a transcription) directly before the owner's words, as
     // `userInput` places it on the old path; the controller turn holds no channel fact of its own.
     ["recall", recall],
@@ -396,9 +379,13 @@ export async function buildContext(
   return {
     system,
     messages: [
-      ...kept.filter((event) => !replied(event)).map((event) => {
+      ...kept.filter((event) => !replied(event)).flatMap((event) => {
         const message = historyMessage(event, deps.timeZone, identity);
-        return event.kind === "summary" && gap !== undefined ? { ...message, text: `${message.text}\n${gap}` } : message;
+        if (event.kind === "summary" && gap !== undefined) return [{ ...message, text: `${message.text}\n${gap}` }];
+        // Two minds: what the owner missed of a reply follows its heard words, or stands alone when he heard none (k-cutwork-1).
+        const unheard = marked ? unheardLine(event, "brain", localStamp(event.at, deps.timeZone).slice(-16)) : undefined;
+        if (unheard === undefined) return [message];
+        return [...(message.text.trim() === "" ? [] : [message]), { role: "user" as const, text: unheard }];
       }),
       { role: "user", text: facts.map((fact) => fact.text).join("\n") },
     ],

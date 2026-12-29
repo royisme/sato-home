@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { DISTRIBUTION } from "./distribution";
-import { CONTROLLER_CHOICES, STT_MODELS } from "./model-lists";
+import { CONTROLLER_CHOICES, LOCAL_PROVIDERS, STT_MODELS } from "./model-lists";
 
 /**
  * The persisted settings (`~/.homeagent/config.json`). Keys never live here.
@@ -10,6 +10,9 @@ const modelRef = z.object({
   provider: z.string().min(1).describe("The provider that serves this model."),
   model: z.string().min(1).describe("The model identifier sent to the provider."),
 });
+/** A local voice provider stores its own name, not the model its service has loaded (k-localname-1). */
+const storeLocalProvider = (ref: { provider: string; model: string }): { provider: string; model: string } =>
+  (LOCAL_PROVIDERS as readonly string[]).includes(ref.provider) ? { ...ref, model: ref.provider } : ref;
 
 /**
  * The subscription route prefix of the active distribution (k-public-seam-1); empty when it has none. Kept for
@@ -20,6 +23,10 @@ export const SUBSCRIPTION_PREFIX = DISTRIBUTION.subscriptionPrefix ?? "";
 /** Keep ElevenLabs first for installs that never picked an STT model (d-sttpick-2). */
 const DEFAULT_STT = STT_MODELS[0];
 const DEFAULT_TTS = { provider: "fish", model: "s2.1-pro-free" };
+/** The newest Gemini model the batch transcription uses unless the owner sets another (k-localname-1). */
+const DEFAULT_STT_BATCH_MODEL = "gemini-3.8-flash";
+/** A Gemini model id stands in a URL path; it must not hold `/` or any character outside these. */
+const BATCH_MODEL_ID = /^[A-Za-z0-9._-]{1,80}$/;
 /** How long a spoken reply may start without text before one of the agent's wait lines speaks (k-filler-1). */
 const DEFAULT_WAIT_LINE_MS = 1500;
 const DEFAULT_LLM = { provider: "google", model: "gemini-3.5-flash-lite", thinking: "minimal" };
@@ -45,8 +52,12 @@ const DEFAULT_EXECUTOR = {
 };
 
 const voice = z.object({
-  stt: modelRef.default(DEFAULT_STT).describe("The speech-to-text model for the audio channel."),
-  tts: modelRef.default(DEFAULT_TTS).describe("The text-to-speech model for the audio channel."),
+  stt: modelRef.overwrite(storeLocalProvider).default(DEFAULT_STT)
+    .describe("The speech-to-text model for the audio channel; for a local service the model is the provider's name, and the loaded model is in the service's own /v1/models."),
+  tts: modelRef.overwrite(storeLocalProvider).default(DEFAULT_TTS)
+    .describe("The text-to-speech model for the audio channel; for a local service the model is the provider's name, and the loaded model is in the service's own /v1/models."),
+  sttBatchModel: z.string().regex(BATCH_MODEL_ID).default(DEFAULT_STT_BATCH_MODEL)
+    .describe("The Gemini model that transcribes a whole recording, and a live turn when the picked provider fails."),
   waitLineMs: z.number().int().min(0).default(DEFAULT_WAIT_LINE_MS)
     .describe("How long after a spoken reply is submitted without its first text one of the agent's own wait lines may be spoken ahead of it (k-filler-1); 0 turns the wait line off."),
 });
@@ -270,7 +281,7 @@ export const ConfigSchema = z.object({
   /** How a Telegram voice note is answered (k-tgreply-2); set from Telegram's /voicereply menu. */
   voiceNoteReply: z.enum(["text_and_voice", "voice", "text"]).default("text_and_voice")
     .describe("How Telegram answers the owner's voice note; set from Telegram's /voicereply menu."),
-  voice: voice.default({ stt: DEFAULT_STT, tts: DEFAULT_TTS, waitLineMs: DEFAULT_WAIT_LINE_MS }).describe("The audio channel's speech models."),
+  voice: voice.default({ stt: DEFAULT_STT, tts: DEFAULT_TTS, sttBatchModel: DEFAULT_STT_BATCH_MODEL, waitLineMs: DEFAULT_WAIT_LINE_MS }).describe("The audio channel's speech models."),
   controller: controller.default({ llm: DEFAULT_LLM, allowlist: CONTROLLER_CHOICES.map((choice) => choice.model), mouth: DEFAULT_MOUTH, judge: DEFAULT_JUDGE })
     .describe("The controller's conversation model settings."),
   task: task.prefault(DEFAULT_TASK).describe("The background task model settings."),

@@ -73,7 +73,7 @@ export function createCompactTurn(deps: CompactTurnDeps) {
   const read = createConversationRead({ database: deps.database, threads: deps.threads, timeZone: deps.context.timeZone, envValues: deps.envValues });
   const compact = createCompactConversation({ database: deps.database, threads: deps.threads, now: deps.context.now });
   // No spoken-reply line and no deferred tools: the turn is heard by nobody and can load nothing.
-  const context: ContextDeps = { ...deps.context, oneMind: () => false, speech: () => "", deferredLine: async () => undefined };
+  const context: ContextDeps = { ...deps.context, silentTurn: true, speech: () => "", deferredLine: async () => undefined };
   const peek = deps.peek;
   // Candidate mode reads the window without moving its head, so a background turn never shifts the foreground's prefix.
   const peekContext: ContextDeps | undefined = peek === undefined ? undefined

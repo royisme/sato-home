@@ -275,6 +275,8 @@ export const zh: Record<TextKey, string> = {
   "models.vision": "视觉",
   "models.stt": "语音识别",
   "models.tts": "语音合成",
+  "models.localLoaded": "服务里加载的是：{model}",
+  "models.localNoName": "本地服务没有报出模型名",
   "models.engine": "搜索引擎",
   "models.engine.keys": "已设密钥：{list}",
   "models.engine.withKey": "{name}（已设密钥）",

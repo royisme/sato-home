@@ -90,8 +90,8 @@ test("synthesizeBreezeLocal posts speech with optional [语气 ...] extracted to
   const chunks = await collect(synthesizeBreezeLocal("你好。", new AbortController().signal, { url: `${base}/v1/audio/speech` }));
   await collect(synthesizeBreezeLocal("[语气 温柔亲昵，语速偏慢] [叹气] 今天回来抱抱我。", new AbortController().signal, { url: `${base}/v1/audio/speech` }));
   expect(bodies).toEqual([
-    { model: "breeze-tts-2-q3-q4-offloadte", input: "你好。", response_format: "wav" },
-    { model: "breeze-tts-2-q3-q4-offloadte", input: "[叹气] 今天回来抱抱我。", instruct: "温柔亲昵，语速偏慢", cfg_scale: 1.5, response_format: "wav" },
+    { input: "你好。", response_format: "wav" },
+    { input: "[叹气] 今天回来抱抱我。", instruct: "温柔亲昵，语速偏慢", cfg_scale: 1.5, response_format: "wav" },
   ]);
   expect(chunks.map((chunk) => chunk.byteLength)).toEqual([6400, 6400, 6400, 6400, 6400]);
   expect(extractBreezeDirectives("[tone: warm, gentle] Hello!")).toEqual({ input: "Hello!", instruct: "warm, gentle" });
@@ -107,7 +107,7 @@ test("a sentence Breeze-TTS refuses (500) or cannot reach is spoken by Fish, wit
   );
   const before = { ...config.providers.tts };
   try {
-    saveConfig({ voice: { tts: { provider: "breeze-local", model: "breeze-tts-2-q3-q4-offloadte" } } });
+    saveConfig({ voice: { tts: { provider: "breeze-local", model: "breeze-local" } } });
     for (const [base, reason] of [[serve(() => new Response("busy", { status: 500 })), "HTTP 500"], [deadUrl(), undefined]] as const) {
       process.env.HOMEAGENT_BREEZE_TTS_URL = `${base}/v1/audio/speech`;
       const lines: Record<string, unknown>[] = [];

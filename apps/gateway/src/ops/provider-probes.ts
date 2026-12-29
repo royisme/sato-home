@@ -12,8 +12,7 @@
 import type { EnvKey } from "../config";
 import type { ProviderView } from "../config/pi-models-store";
 import { ELEVENLABS_MODELS_URL, isGatewayApi, isPiAddress } from "../config/provider-models";
-import { cohereSttUrl } from "../voice/stt-local-cohere";
-import { breezeTtsUrl } from "../voice/tts-local-breeze";
+import { LOCAL_SERVICE_URLS } from "../voice/local-models";
 import { parseOmnivoiceUrl } from "../voice/tts-omnivoice";
 import type { Clock } from "../voice/turn";
 import { systemClock, type Probe } from "./health";
@@ -43,8 +42,8 @@ const ENV_KEY_OF: Record<string, EnvKey> = {
 
 /** The local services' health pages: no key, so each is its own role (the address is the service's). */
 const LOCAL_HEALTH: Record<string, () => string> = {
-  "breeze-local": () => new URL("/health", breezeTtsUrl()).href,
-  "cohere-local": () => new URL("/health", cohereSttUrl()).href,
+  "breeze-local": () => new URL("/health", LOCAL_SERVICE_URLS["breeze-local"]()).href,
+  "cohere-local": () => new URL("/health", LOCAL_SERVICE_URLS["cohere-local"]()).href,
 };
 
 /** How long one probe waits before it gives up: the request is aborted and the probe fails. */

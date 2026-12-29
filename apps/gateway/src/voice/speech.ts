@@ -8,8 +8,10 @@
 // fake `Speech` to `startVoiceLoop` and `startTelegramChannel` instead.
 
 import { config } from "../config";
+import { STT_MODELS } from "../config/model-lists";
 import type { Stage } from "../ops/log";
 import type { SttCallbacks, SttTurnLike, Transcript } from "./stt";
+import { ELEVENLABS_STT_LIVE_MODEL, STT_BATCH_MODEL_ID } from "./stt-elevenlabs-live";
 import { sttFactory } from "./stt-fallback";
 import { batchStt } from "./stt-batch";
 import { keepRecordings } from "./stt-recordings";
@@ -50,6 +52,34 @@ export function sttOrder(provider: string): { transcribe: readonly string[]; stt
   if (provider === "cohere-local") return { transcribe: ["CohereLocal", "Gemini", "ElevenLabs"], stt: ["CohereLocal", "Gemini"] };
   const order = provider === "google" ? ["Gemini", "ElevenLabs"] : ["ElevenLabs", "Gemini"];
   return { transcribe: order, stt: order };
+}
+
+/**
+ * The order line with each step's model (k-localname-1): the same constants, live batch setting,
+ * picked live model and ElevenLabs availability (`hasElevenLabsKey`) the requests use, so `/model`
+ * names what is actually asked. CohereLocal has no model here; its main screen line carries the
+ * loaded name.
+ */
+export function sttOrderModels(
+  pick: { provider: string; model: string },
+  elevenLabsAvailable: boolean,
+): { transcribe: readonly string[]; stt: readonly string[] } {
+  const geminiBatch = `Gemini (${config.providers.sttBatchModel})`;
+  const elevenBatch = `ElevenLabs (${STT_BATCH_MODEL_ID})`;
+  if (pick.provider === "cohere-local") {
+    return {
+      transcribe: elevenLabsAvailable ? ["CohereLocal", geminiBatch, elevenBatch] : ["CohereLocal", geminiBatch],
+      stt: ["CohereLocal", geminiBatch],
+    };
+  }
+  if (pick.provider === "google") {
+    return elevenLabsAvailable
+      ? { transcribe: [geminiBatch, elevenBatch], stt: [`Gemini (${pick.model})`, elevenBatch] }
+      : { transcribe: [geminiBatch], stt: [`Gemini (${pick.model})`] };
+  }
+  return elevenLabsAvailable
+    ? { transcribe: [elevenBatch, geminiBatch], stt: [`ElevenLabs (${ELEVENLABS_STT_LIVE_MODEL})`, geminiBatch] }
+    : { transcribe: [geminiBatch], stt: [`Gemini (${STT_MODELS[1].model})`] };
 }
 
 /**

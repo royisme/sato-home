@@ -34,6 +34,8 @@ export function modelRig(
     roles?: Record<RoleName, RoleConfig>;
     catalog?: ProviderModels;
     minds?: ModelChoiceDeps["minds"];
+    localModels?: ModelChoiceDeps["localModels"];
+    elevenLabsAvailable?: boolean;
   } = {},
 ) {
   const flight = { busy: false };
@@ -52,6 +54,7 @@ export function modelRig(
       current: options.current ?? "magpie/group/deepseek-flash",
     },
     voice: { pairs, active: pairs[0]! },
+    elevenLabsAvailable: options.elevenLabsAvailable ?? true,
     // Every model is known by default, so `mindChoices()` is the whole controller list.
     minds: options.minds ?? {
       read: () => ({ mouth: LITE, mouthEnabled }),
@@ -59,6 +62,7 @@ export function modelRig(
     },
     roles: options.roles ?? FIXTURE_ROLES,
     catalog: options.catalog,
+    ...(options.localModels === undefined ? {} : { localModels: options.localModels }),
     save: (patch) => {
       saved.push(patch);
       const enabled = getPath(patch, "controller.mouth.enabled");

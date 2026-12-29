@@ -1,6 +1,7 @@
 // The home card (s-home-1b): a short model-facing English card of what the host is right now,
 // built only from held state (no probe, no fetch, no timestamp) so it can be compared every turn.
 // On the old path the card sits between HOST_PREFIX and the persona; a controller turn carries it as the first part of the turn's facts (k-stableprefix-1).
+// A mouth turn carries only its own channel's notes and the quiet hours (`buildMouthCard`, k-mouthroute-1).
 // A controller turn gets the speech engine's line as a fact of a turn whose reply is spoken, not on the card (k-speechfacts-1).
 //
 // Callers: `run.ts` through `startPersona` (the old path) and the controller turn's `card`. Reads each channel's own card, the model holder
@@ -35,6 +36,8 @@ export function executorState(health: HomeCardDeps["health"]): ExecutorState {
   return status === "ok" ? "reachable" : status === "failed" ? "failed" : "unknown";
 }
 
+const quietLine = ({ start, end, timeZone }: HomeCardDeps["config"]["quietHours"]): string => `Quiet hours: ${start}-${end} (${timeZone}).`;
+
 /** The card text and the facts behind it. Sync, no I/O. */
 export function buildHomeCard(deps: HomeCardDeps): { text: string; summary: CardSummary } {
   const cards = deps.channels();
@@ -50,12 +53,16 @@ export function buildHomeCard(deps: HomeCardDeps): { text: string; summary: Card
     `Task executor: ${executor}.`,
     `Default task model: ${model}.`,
     ...cards.flatMap((card) => card.notes),
-    `Quiet hours: ${quietHours.start}-${quietHours.end} (${quietHours.timeZone}).`,
+    quietLine(quietHours),
     `Caps: task ${caps.taskMinutes} minutes.`,
     RULE,
   ].join("\n");
   return { text, summary: { channels, executor, model } };
 }
+
+/** The card of a mouth turn (k-mouthroute-1): the live facts of the channel it speaks in and the quiet hours; the mouth can use no other channel's facts and no task fact of the whole card. `cards` gives each conversation its own channel's card. */
+export const buildMouthCard = (conv: string, deps: Pick<HomeCardDeps, "config"> & { cards: Partial<Record<string, () => ChannelCard>> }): string =>
+  [...(deps.cards[conv]?.().notes ?? []), quietLine(deps.config.quietHours)].join("\n");
 
 export type StartPersonaOptions = HomeCardDeps & {
   personaDir: string;

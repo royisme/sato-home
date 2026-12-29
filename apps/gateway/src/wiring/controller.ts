@@ -4,8 +4,8 @@
 
 import { join } from "node:path";
 import { readHistory } from "../agent/history";
-import { buildInstructions, membersOf, readBot, readThread } from "../agent/persona";
-import { buildHomeCard, startPersona } from "../agent/home-card";
+import { buildInstructions, buildMouthInstructions, membersOf, readBot, readThread } from "../agent/persona";
+import { buildHomeCard, buildMouthCard, startPersona } from "../agent/home-card";
 import { createIntake } from "../coordinator/intake";
 import { thinkRowId } from "../coordinator/asked-questions";
 import type { Conv } from "../coordinator/journal";
@@ -28,7 +28,7 @@ import { deviceOptions } from "../ops/device-config";
 import { createDeviceChannel } from "../channels/device/device-channel";
 import { createVoiceRooms } from "../channels/voice/wire";
 import { repairNote } from "../config/repair";
-import { featureIndex, listFeatures } from "../agent/features";
+import { featureIndex } from "../agent/features";
 import { skillIndex } from "../agent/skill-index";
 import { topicIndex } from "../agent/topic-index";
 import { skillLibraryRoot } from "../agent/skill-loop";
@@ -117,7 +117,7 @@ export async function wireController(base: Base, tasks: Tasks, main: Main, jobs:
   const { logStage, env, geminiKey, models, choice, known, secretValues } = base;
   // k-models-control-1: `self`'s model is read per turn, so a switch needs no restart; an unknown one follows the controller.
   const strong = (): LlmRef | undefined => { const ref = choice.strong(); return ref !== undefined && known(ref) ? ref : undefined; };
-  const { db, journal, threads, registry, real, controller, featuresDir, toolCatalog, personaDir, host } = tasks;
+  const { db, journal, oneMind, threads, registry, real, controller, featuresDir, toolCatalog, personaDir, host } = tasks;
   const { conversation } = main;
   const { api, health } = jobs;
   // The live persona is plain Markdown the owner edits: `<root>/persona`, copied from the repo
@@ -131,10 +131,13 @@ export async function wireController(base: Base, tasks: Tasks, main: Main, jobs:
   const deviceChannel = device.device === undefined ? undefined : createDeviceChannel({ registry, home: homeDir(), timeZone: () => config.quietHours.timeZone, sound: () => voiceRooms.device?.sound(), homeRoot: config.workspace.root });
   // d-toolsready-1: the board's tools are asked when its link is ready, not when it joins the room.
   if (device.device !== undefined && deviceChannel !== undefined) device.device.onLinkReady = (name, ask) => deviceChannel.linkReady(name, ask);
+  const ownPageCard = () => pageCard(() => voiceRooms.page?.port() !== undefined);
   // The card's inputs, shared by the old conversation's persona and the controller turn's (k-coord-1).
   // The speech line reads the provider createTts reads for each sentence, so a /model Voice switch changes it (k-voicetag-1); the controller turn gives it only to a spoken turn, and the old path's card still ends with it (k-speechfacts-1).
   const cardDeps = { choice, config, health, speech: () => speechCardLine(config.providers.tts.provider, config.providers.tts.model),
-    channels: () => [pageCard(() => voiceRooms.page?.port() !== undefined), ...toolCatalog.cards()] };
+    channels: () => [ownPageCard(), ...toolCatalog.cards()] };
+  // A mouth reads the card of its own channel only (k-mouthroute-1).
+  const mouthCards = { page: ownPageCard, ...(deviceChannel === undefined ? {} : { device: deviceChannel.tools.card }) };
   const refreshPersona = await startPersona({ personaDir, conversation, ...cardDeps, logStage });
   const voiceStage = createStageLog("voice/voice-loop.ts");
   // k-libuse-1: the memory tools and `library_facts` reach the library use records through the recorder,
@@ -154,8 +157,6 @@ export async function wireController(base: Base, tasks: Tasks, main: Main, jobs:
   // The coordinator (k-coord-1): a Telegram message is a stateless controller turn over the journal,
   // through intake; the page and the board keep the old conversation below.
   const personaLog = createStageLog("agent/persona.ts");
-  // A save by another process (the CLI) reaches the live object only through this read (k-mouthswitch-1).
-  const oneMind = (): boolean => { refreshLiveConfig(); return !persisted.controller.mouth.enabled; };
   const openQuestions = () => questionSnapshots(db.database);
   // k-turntrace-1: a brain turn's scrubbed tool trace under turns/, indexed at once, and the factual trace note to self.
   const traceStage = createStageLog("agent/turn-trace.ts");
@@ -163,15 +164,18 @@ export async function wireController(base: Base, tasks: Tasks, main: Main, jobs:
     envValues: secretValues, reindex: (path) => reindexFile(db.database, config.workspace.root, path, traceStage, personaDir) });
   // k-toolrepair-1: oversized tool results and cleared in-turn results go whole to the run directory's overflow store.
   const overflow = createOverflowStore({ root: config.workspace.root, envValues: secretValues });
-  const controllerContext: ContextDeps = { journal, oneMind, system: (conv, identity) => buildInstructions(personaDir, personaLog, undefined, threads.nameOf(conv), identity),
+  const controllerContext: ContextDeps = { journal, oneMind, system: (conv, identity, mind) =>
+      (mind === "mouth" ? buildMouthInstructions(personaDir, personaLog) : buildInstructions(personaDir, personaLog, undefined, threads.nameOf(conv), identity)),
+      // The mouth's own fact (k-mouthroute-1): the card of its own channel.
+      mouthCard: (conv) => buildMouthCard(conv, { config, cards: mouthCards }),
       // The agent names a thread `thread:<name>` (k-spaceid-1): the list and every other conversation's line through `label`.
       threads: () => threads.list().map((thread) => threads.label(thread.conv)), label: threads.label, card: () => buildHomeCard(cardDeps).text, speech: cardDeps.speech,
       // The bots of a thread's `members:` line (k-bot-1), read at each turn.
       members: (conv) => { const thread = threads.nameOf(conv); return thread === undefined ? [] : membersOf(personaDir, thread); },
-      // Brain-only daily notes window (d-recentnotes-1); a mouth turn skips reading it.
+      // Daily notes window (d-recentnotes-1).
       memoryDir: join(personaDir, "memory"),
-      tasksLine: tasksLineFrom(history, () => Date.now()), features: () => listFeatures(featuresDir),
-      // The brain's bounded index (evo-a3); a mouth turn keeps the name-only `features` line above.
+      tasksLine: tasksLineFrom(history, () => Date.now()),
+      // The bounded index (evo-a3).
       featureIndex: () => featureIndex(featuresDir, secretValues()),
       // The brain's skill index beside it (k-skillindex-1).
       skillIndex: () => skillIndex(skillLibraryRoot(config.workspace.root)),
@@ -227,7 +231,7 @@ export async function wireController(base: Base, tasks: Tasks, main: Main, jobs:
     }, onStage: createStageLog("coordinator/brain-judge.ts") }),
     onOwnerInput: (conv) => { cancelCompact(conv); staged.cancelGeneration(conv); },
     onStage: createStageLog("coordinator/intake.ts") });
-  return { device, deviceChannel, voiceRooms, refreshPersona, voiceStage, history, speech, intake, ownerTurns, oneMind, contextOf: controllerTurn.contextOf, talk: controllerTurn.talk,
+  return { device, deviceChannel, voiceRooms, refreshPersona, voiceStage, history, speech, intake, ownerTurns, contextOf: controllerTurn.contextOf, talk: controllerTurn.talk,
     runCompactTurn: compactTurn.run, cancelCompactThrough: (cancel: (conv: Conv) => void) => { cancelCompact = cancel; } };
 }
 

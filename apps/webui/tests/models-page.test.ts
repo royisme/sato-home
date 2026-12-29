@@ -105,6 +105,22 @@ describe("models page", () => {
     expect(html).toContain("Reload");
   });
 
+  it("shows the loaded local model hint and the no-name text in en and zh (k-localname-1)", () => {
+    const local = {
+      ...SNAP,
+      stt: { ...SNAP.stt, provider: "cohere-local", model: "cohere-local", loaded: "cohere-asr-nano-zh-en-fr-q8" },
+      tts: { ...SNAP.tts, provider: "breeze-local", model: "breeze-local", loaded: null },
+    };
+    const en = render({ kind: "ready", models: local }, "en");
+    expect(en).toContain("Loaded in the service: cohere-asr-nano-zh-en-fr-q8");
+    expect(en).toContain("the local service gave no model name");
+    expect(en).toContain("Answers every conversation with you.");
+    const zh = render({ kind: "ready", models: local }, "zh");
+    expect(zh).toContain("服务里加载的是：cohere-asr-nano-zh-en-fr-q8");
+    expect(zh).toContain("本地服务没有报出模型名");
+    expect(zh).toContain("回答你的每一次对话。");
+  });
+
   it("speaks Chinese", () => {
     const html = render({ kind: "ready", models: SNAP }, "zh");
     expect(html).toContain("主大脑");

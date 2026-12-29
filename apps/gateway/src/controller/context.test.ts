@@ -1,4 +1,4 @@
-// Purpose: a controller turn's context holds its parts in the stated order, leaves an empty part out, keeps the limits (k-coord-1), reads [features] at turn start (k-ctltools-1), places recent daily notes only in brain turns' trailing facts (d-recentnotes-1), leaves later replies to later words out of the history (d-mouthorder-1), states the lines between a summary and the window after the summary (k-idlefacts-1), and places the live host card at the start of the facts message with system fixed (k-stableprefix-1); the two minds share one context and differ only in their host lines (k-mind-1), and one-mind voice carries only its delivery fact (k-onemind-1); a brain turn alone carries the [skills] index beside [features] (k-skillindex-1) and the [topics] index right after [skills] (k-topicindex-1).
+// Purpose: a controller turn's context holds its parts in the stated order, leaves an empty part out, keeps the limits (k-coord-1), reads [features] at turn start (k-ctltools-1), places recent daily notes only in brain turns' trailing facts (d-recentnotes-1), leaves later replies to later words out of the history (d-mouthorder-1), states the lines between a summary and the window after the summary (k-idlefacts-1), and places the live host card at the start of the facts message with system fixed (k-stableprefix-1); a mouth turn gets its own view (mouth-view.test.ts, k-mouthroute-1), and one-mind voice carries only its delivery fact (k-onemind-1); a brain turn alone carries the [skills] index beside [features] (k-skillindex-1) and the [topics] index right after [skills] (k-topicindex-1).
 import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -6,12 +6,13 @@ import { join } from "node:path";
 import { createJournal, type JournalEvent, type OtherLine } from "../coordinator/journal";
 import { openDb } from "../db/open";
 import { deferredLine } from "../agent/conversation-prompts";
-import { featureIndex, listFeatures } from "../agent/features";
+import { featureIndex } from "../agent/features";
 import { skillIndex } from "../agent/skill-index";
 import { topicIndex } from "../agent/topic-index";
 import { RECENT_NOTES_CAP, recentNotes } from "../agent/recent-notes";
 import { TELEGRAM_VOICE_TAG } from "../channels/telegram/telegram-tags";
-import { buildContext, gapLine, BRAIN_HISTORY_CHARS, BRAIN_LINE, CONVERSATION_LINE, MOUTH_LINE, MOUTH_ALONE_LINE, MOUTH_HANDOFF_LINE, NOTES_LINE, OTHERS_CUT, OTHERS_ROWS, summaryLabel, toneLine, VOICE_HISTORY_CHARS, VOICE_LINE, WAKE_HOST_START, wakeFacts, wakeInput, type ContextDeps } from "./context";
+import { buildContext, gapLine, BRAIN_HISTORY_CHARS, BRAIN_LINE, CONVERSATION_LINE, NOTES_LINE, OTHERS_CUT, OTHERS_ROWS, summaryLabel, toneLine, VOICE_HISTORY_CHARS, VOICE_LINE, WAKE_HOST_START, wakeFacts, wakeInput, type ContextDeps } from "./context";
+import { MOUTH_MARKS } from "./mouth-view";
 import type { NamedFile } from "../agent/deliverables";
 
 /** 2026-11-13 14:05 UTC. */
@@ -19,8 +20,6 @@ const AT = Date.parse("2026-11-13T14:05:00Z");
 
 /** The brain's line, word for word as k-mind-1 gives it (a literal, so a reworded constant fails). */
 const BRAIN = "[mind] You are answering as your brain: with your tools, after thinking. While you think, your mouth answers the owner at once; your reply is told when this conversation is next quiet, after anything said meanwhile.";
-/** The mouth's line, word for word (k-mind-1). */
-const MOUTH = "[mind] You are answering as your mouth: at once, with no tools; the tools named here are your brain's. Your brain gets these words, with the same context, when this reply ends; what it says reaches the owner after this reply.";
 
 const event = (over: Partial<JournalEvent> & Pick<JournalEvent, "seq" | "kind">): JournalEvent => ({
   at: AT,
@@ -196,14 +195,14 @@ test("a voice note's tag goes directly before the owner's words, so the agent kn
 });
 
 test("the [features] line names a feature written after start and is absent when there is none (k-ctltools-1)", async () => {
-  const root = mkdtempSync(join(tmpdir(), "ha-features-line-"));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "ha-features-line-")));
   try {
     const { deps: given } = deps({
       journal: { history: async () => [], others: async () => [], since: async () => [] },
       tasksLine: async () => undefined,
       deferredLine: async () => undefined,
       // The catalog is read through this seam at turn start, as `run.ts` wires it.
-      features: () => listFeatures(root),
+      featureIndex: () => featureIndex(root, []),
     });
     const none = await buildContext(given, "telegram", { seq: 1, text: "hi" });
     expect(none.messages[0]!.text).not.toContain("[features]");
@@ -211,9 +210,10 @@ test("the [features] line names a feature written after start and is absent when
     mkdirSync(join(root, "weekly_sheet"));
     writeFileSync(join(root, "weekly_sheet", "run"), "#!/bin/sh\n");
     const withFeature = await buildContext(given, "telegram", { seq: 2, text: "hi again" });
+    expect(featureIndex(root, [])).toContain("- weekly_sheet:");
     expect(withFeature.messages[0]!.text.split("\n")).toEqual([
       CONVERSATION_LINE,
-      "[features] Your features, run inside a task: weekly_sheet",
+      ...featureIndex(root, [])!.split("\n"),
       "[now] Friday 2026-11-13 14:05 (UTC)",
       "hi again",
     ]);
@@ -232,7 +232,7 @@ test("the [threads] line follows the features line and is absent with no thread;
     threads: () => threads,
     tasksLine: async () => undefined,
     deferredLine: async () => undefined,
-    features: () => ["weekly_sheet"],
+    featureIndex: () => "[features] weekly_sheet",
   });
   const none = await buildContext(given, "telegram", { seq: 1, text: "hi" });
   expect(none.messages[0]!.text).not.toContain("[threads]");
@@ -240,7 +240,7 @@ test("the [threads] line follows the features line and is absent with no thread;
   const withThreads = await buildContext(given, "thread:法语", { seq: 2, text: "hi again" });
   expect(withThreads.messages[0]!.text.split("\n")).toEqual([
     CONVERSATION_LINE,
-    "[features] Your features, run inside a task: weekly_sheet",
+    "[features] weekly_sheet",
     "[threads] Your threads: thread:法语, thread:面试.",
     "[now] Friday 2026-11-13 14:05 (UTC)",
     "hi again",
@@ -393,22 +393,6 @@ test("the host card moves to the start of the facts message while system stays f
   expect(plain.messages.at(-1)!.text.split("\n")[0]).toBe(CONVERSATION_LINE);
 });
 
-test("a mouth turn and a brain turn on the same trigger get the same system text and history lines, and their facts differ only in the mind line (k-mind-1)", async () => {
-  const { deps: given, asked } = deps();
-  const trigger = { seq: 5, text: "[message_id 9]\nnow", tag: "[channel] telegram text" };
-  const brain = await buildContext(given, "telegram", trigger);
-  const mouth = await buildContext(given, "telegram", { ...trigger, mouth: { woken: true } });
-  // Each mind asks the journal for its own budget; the fake returns the same rows for both (k-histmind-1).
-  expect(asked.filter((entry) => (entry as unknown[])[0] === "history").map((entry) => (entry as unknown[])[2])).toEqual([BRAIN_HISTORY_CHARS, VOICE_HISTORY_CHARS]);
-  expect(mouth.system).toBe(brain.system);
-  expect(mouth.messages.slice(0, -1)).toEqual(brain.messages.slice(0, -1));
-  const mouthFacts = mouth.messages.at(-1)!.text.split("\n");
-  const brainFacts = brain.messages.at(-1)!.text.split("\n");
-  expect(mouthFacts.filter((line) => line !== MOUTH)).toEqual(brainFacts);
-  // The mind line sits directly before the channel's tag.
-  expect(mouthFacts.slice(-4)).toEqual([MOUTH, "[channel] telegram text", "[message_id 9]", "now"]);
-});
-
 test("only the mouth gets 32000 characters; every other turn gets 64000 (k-mouthswitch-1)", async () => {
   expect(VOICE_HISTORY_CHARS).toBe(32000);
   expect(BRAIN_HISTORY_CHARS).toBe(64000);
@@ -422,33 +406,10 @@ test("only the mouth gets 32000 characters; every other turn gets 64000 (k-mouth
   expect(await budgetOf("self", { seq: 5, text: "hi" })).toBe(BRAIN_HISTORY_CHARS);
   expect(await budgetOf("thread:法语学习", { seq: 5, text: "hi" })).toBe(BRAIN_HISTORY_CHARS);
   for (const conv of ["device", "page"] as const) {
-    for (const oneMind of [false, true]) expect(await budgetOf(conv, { seq: 5, text: "hi", mouth: { woken: true } }, oneMind)).toBe(32000);
+    for (const oneMind of [false, true]) expect(await budgetOf(conv, { seq: 5, text: "hi", mouth: {} }, oneMind)).toBe(32000);
     expect(await budgetOf(conv, { seq: 5, text: "hi" }, false)).toBe(BRAIN_HISTORY_CHARS);
     expect(await budgetOf(conv, { seq: 5, text: "hi" }, true)).toBe(BRAIN_HISTORY_CHARS);
   }
-});
-
-test("the mouth line is word for word, and goes on with the brain's start and whole seconds when it thinks (k-mind-1)", async () => {
-  const { deps: given } = deps();
-  const plain = await buildContext(given, "telegram", { seq: 5, text: "hi", mouth: { woken: true } });
-  expect(plain.messages.at(-1)!.text.split("\n").slice(-2)).toEqual([MOUTH, "hi"]);
-  // The brain began 12.9 s before the turn's clock: the line counts whole seconds.
-  const thinking = await buildContext(given, "telegram", { seq: 5, text: "hi", mouth: { woken: true, thinkingSince: AT - 12_900 } });
-  expect(thinking.messages.at(-1)!.text.split("\n").slice(-2)).toEqual([
-    `${MOUTH} Your brain has been thinking since 14:04 (12 s) about earlier lines; it gets these words after that.`,
-    "hi",
-  ]);
-});
-
-test("the not-woken mouth line is word for word, and goes on with the brain's start and whole seconds when it thinks (k-jev-1)", async () => {
-  const { deps: given } = deps();
-  const alone = await buildContext(given, "telegram", { seq: 5, text: "hi", mouth: { woken: false } });
-  expect(alone.messages.at(-1)!.text.split("\n").slice(-2)).toEqual(["[mind] You are answering as your mouth: at once, with no tools; the tools named here are your brain's. Your brain is not woken for these words.", "hi"]);
-  const thinking = await buildContext(given, "telegram", { seq: 5, text: "hi", mouth: { woken: false, thinkingSince: AT - 12_900 } });
-  expect(thinking.messages.at(-1)!.text.split("\n").slice(-2)).toEqual([
-    "[mind] You are answering as your mouth: at once, with no tools; the tools named here are your brain's. Your brain is not woken for these words. Your brain has been thinking since 14:04 (12 s) about earlier lines.",
-    "hi",
-  ]);
 });
 
 test("oneMind voice has the exact delivery fact in place of every mind line, while other turns keep their context (k-onemind-1)", async () => {
@@ -458,9 +419,9 @@ test("oneMind voice has the exact delivery fact in place of every mind line, whi
     const context = await buildContext(given, conv, { seq: 5, text: "owner words" });
     const facts = context.messages.at(-1)!.text;
     expect(facts.split("\n").slice(-2)).toEqual([VOICE_LINE, "owner words"]);
-    for (const line of [BRAIN_LINE, MOUTH_LINE, MOUTH_ALONE_LINE, MOUTH_HANDOFF_LINE]) expect(facts).not.toContain(line);
-    const mouth = await buildContext(given, conv, { seq: 5, text: "owner words", mouth: { woken: true } });
-    expect(mouth.messages.at(-1)!.text).toContain(MOUTH_LINE);
+    for (const line of [BRAIN_LINE, MOUTH_MARKS]) expect(facts).not.toContain(line);
+    const mouth = await buildContext(given, conv, { seq: 5, text: "owner words", mouth: {} });
+    expect(mouth.messages.at(-1)!.text).toContain(MOUTH_MARKS);
     expect(mouth.messages.at(-1)!.text).not.toContain(VOICE_LINE);
     const off = await buildContext({ ...given, oneMind: () => false }, conv, { seq: 5, text: "owner words" });
     expect(off.messages.at(-1)!.text).not.toContain(VOICE_LINE);
@@ -489,32 +450,6 @@ test("the brain line closes a wake on device, and not on telegram or self (k-min
   expect(wakeInput("self", [reminder], "UTC")).not.toContain("[mind]");
 });
 
-test("the hand-off mind line appears only when the mouth is offered its tool (k-handoff-1)", async () => {
-  const { deps: given } = deps();
-  const trigger = { seq: 5, text: "hi" };
-  const expected = "[mind] You are answering as your mouth: at once; the tools named here are your brain's, and yours is only hand_to_brain. Your brain is not woken for these words; hand_to_brain gives them to it, and what it says reaches the owner after this reply.";
-  const offered = await buildContext(given, "device", { ...trigger, mouth: { woken: false, handOff: () => {} } });
-  expect(offered.messages.at(-1)!.text.split("\n").slice(-2)).toEqual([expected, "hi"]);
-  const thinking = await buildContext(given, "device", { ...trigger, mouth: { woken: false, handOff: () => {}, thinkingSince: AT - 12_900 } });
-  expect(thinking.messages.at(-1)!.text).toContain(`${expected} Your brain has been thinking since 14:04 (12 s) about earlier lines.`);
-  for (const mouth of [undefined, { woken: true }, { woken: false }]) {
-    const context = await buildContext(given, "device", { ...trigger, ...(mouth === undefined ? {} : { mouth }) });
-    expect(context.messages.at(-1)!.text).not.toContain("hand_to_brain");
-    expect(offered.system).toBe(context.system);
-    expect(offered.messages.slice(0, -1)).toEqual(context.messages.slice(0, -1));
-  }
-});
-
-test("a think event keeps the hand-off note verbatim, including when the mouth was cut before speaking (k-handoff-1)", () => {
-  const note = "state 42 `code` https://example.org/a file.ts\n原文";
-  for (const mouth of [{ text: "acknowledged", cut: false }, { text: "part", cut: true }, { text: "", cut: true }]) {
-    const trigger = wakeInput("device", [{ kind: "think", at: AT, text: "owner words", mouth: { ...mouth, note } }], "UTC");
-    expect(trigger).toContain(`Your mouth handed these words to you with this note:\n${note}`);
-    if (mouth.text === "") expect(trigger).toContain("Your mouth said nothing.");
-  }
-  expect(wakeInput("device", [{ kind: "think", at: AT, text: "owner words" }], "UTC")).not.toContain("with this note:");
-});
-
 test("a think event gives the owner's words and one of three endings, word for word (k-mind-1)", () => {
   const think = { kind: "think" as const, at: AT, text: "明天几点下雨？" };
   const body = (event: Parameters<typeof wakeInput>[1][number]) => wakeInput("device", [event], "UTC").split("\n").slice(0, -2);
@@ -537,18 +472,17 @@ test("a think event gives the owner's words and one of three endings, word for w
   ]);
 });
 
-test("a mouth turn and a brain turn carry the same deferred line, and it names no tool the mouth lacks (d-mouthsearch-1)", async () => {
-  // Purpose: A mouth turn and a brain turn carry the same deferred line, and it names no tool the mouth lacks (d-mouthsearch-1).
+test("a brain turn carries the deferred line, which names no search tool, and a mouth turn carries none (d-mouthsearch-1, k-mouthroute-1)", async () => {
+  // Purpose: the tools a turn may load are the brain's facts; the mouth has no tool, so it reads no line about them.
   const { deps: given } = deps({
     deferredLine: async () => deferredLine(["device_play_audio"]),
   });
-  const mouth = await buildContext(given, "device", { seq: 5, text: "play sleep music", mouth: { woken: true } });
+  const mouth = await buildContext(given, "device", { seq: 5, text: "play sleep music", mouth: {} });
   const brain = await buildContext(given, "device", { seq: 5, text: "play sleep music" });
-  for (const context of [mouth, brain]) {
-    const last = context.messages.at(-1)!.text;
-    expect(last).toContain("Tools not loaded yet: device_play_audio.");
-    expect(last).not.toContain("tool_search");
-  }
+  const last = brain.messages.at(-1)!.text;
+  expect(last).toContain("Tools not loaded yet: device_play_audio.");
+  expect(last).not.toContain("tool_search");
+  expect(mouth.messages.at(-1)!.text).not.toContain("device_play_audio");
 });
 
 test("the speech line reaches only a turn whose reply is spoken, directly before its mind line or tag (k-speechfacts-1)", async () => {
@@ -557,8 +491,8 @@ test("the speech line reaches only a turn whose reply is spoken, directly before
   const { deps: given } = deps({ ...empty, speech: () => "SPEECH A" });
   // Device and page: a mouth turn, a brain wake and a one-mind turn all carry the line.
   for (const conv of ["device", "page"] as const) {
-    const mouth = await buildContext(given, conv, { seq: 5, text: "hi", mouth: { woken: true } });
-    expect(mouth.messages.at(-1)!.text.split("\n").slice(-3)).toEqual(["SPEECH A", MOUTH, "hi"]);
+    const mouth = await buildContext(given, conv, { seq: 5, text: "hi", mouth: {} });
+    expect(mouth.messages.at(-1)!.text.split("\n").slice(-6)).toEqual(["SPEECH A", ...MOUTH_MARKS.split("\n"), "hi"]);
     const wake = await buildContext(given, conv, { seq: 5, text: wakeInput(conv, [{ kind: "reminder", at: AT, text: "Tea" }], "UTC") });
     const wakeLines = wake.messages.at(-1)!.text.split("\n");
     expect(wakeLines[wakeLines.indexOf("SPEECH A") + 1]).toBe("[event] A reminder you kept is due, at 14:05. Its text:");
@@ -716,8 +650,8 @@ test("the mouth trigger and the brain think event render the same toneLine, with
   const expected = "[tone] A classifier that heard the audio of these words rated the voice: neutral (confidence 0.30).";
   expect(toneLine(tone)).toBe(expected);
 
-  const withoutTone = await buildContext(deps().deps, "device", { seq: 5, tag: "[device] tag", text: "今天冷吗", mouth: { woken: true } });
-  const withTone = await buildContext(deps().deps, "device", { seq: 5, tag: "[device] tag", tone, text: "今天冷吗", mouth: { woken: true } });
+  const withoutTone = await buildContext(deps().deps, "device", { seq: 5, tag: "[device] tag", text: "今天冷吗", mouth: {} });
+  const withTone = await buildContext(deps().deps, "device", { seq: 5, tag: "[device] tag", tone, text: "今天冷吗", mouth: {} });
   expect(withTone.system).toBe(withoutTone.system);
   expect(withoutTone.facts.map((fact) => fact.name)).not.toContain("tone");
   expect(withoutTone.messages.at(-1)!.text).not.toContain("[tone]");
@@ -787,9 +721,9 @@ test("think event renders ownerAt and laterWake purely in the trigger suffix wit
   expect(afterSummary.messages[1]!.text.endsWith(factTrigger)).toBe(true);
 });
 
-test("a brain turn gets the bounded feature index in its last-message facts and a mouth turn keeps the name-only line, with system and history unchanged (evo-a3)", async () => {
+test("a brain turn gets the bounded feature index in its last-message facts and a mouth turn gets none, with system and history unchanged (evo-a3)", async () => {
   // Purpose: prove the bounded index reaches only a brain turn's final user facts (read through the real
-  // `featureIndex`), a mouth turn keeps the lightweight names and never calls the index reader, and the
+  // `featureIndex`), a mouth turn never calls the index reader, and the
   // system text and history prefix stay byte-identical between the two turns.
   const root = realpathSync(mkdtempSync(join(tmpdir(), "ha-features-index-")));
   try {
@@ -803,7 +737,6 @@ test("a brain turn gets the bounded feature index in its last-message facts and 
       journal: { history: async () => [event({ seq: 1, kind: "owner_said", payload: { text: "earlier" } })], others: async () => [], since: async () => [] },
       tasksLine: async () => undefined,
       deferredLine: async () => undefined,
-      features: () => listFeatures(root),
       featureIndex: () => { calls++; return featureIndex(root, []); },
     });
     const brain = await buildContext(given, "telegram", { seq: 5, text: "hi" });
@@ -815,12 +748,12 @@ test("a brain turn gets the bounded feature index in its last-message facts and 
     expect(brain.system).toBe("SYSTEM");
     expect(brain.system).not.toContain("[features]");
     expect(brain.messages.slice(0, -1)).toEqual([{ role: "user", text: "earlier" }]);
-    const mouth = await buildContext(given, "telegram", { seq: 5, text: "hi", mouth: { woken: true } });
+    const mouth = await buildContext(given, "telegram", { seq: 5, text: "hi", mouth: {} });
     // The index reader is brain-only: the mouth turn never calls it.
     expect(calls).toBe(1);
     expect(mouth.system).toBe(brain.system);
     expect(mouth.messages.slice(0, -1)).toEqual(brain.messages.slice(0, -1));
-    expect(mouth.facts.find((fact) => fact.name === "features")?.text).toBe("[features] Your features, run inside a task: alpha, beta");
+    expect(mouth.facts.map((fact) => fact.name)).not.toContain("features");
     expect(mouth.messages.at(-1)!.text).not.toContain("- alpha:");
     expect(mouth.messages.at(-1)!.text).not.toContain("[README]");
   } finally {
@@ -828,21 +761,17 @@ test("a brain turn gets the bounded feature index in its last-message facts and 
   }
 });
 
-test("a brain turn with a featureIndex dependency returning undefined has no [features] fact, while its mouth turn keeps the name line (evo-a3)", async () => {
-  // Purpose: prove a present index dependency is authoritative for a brain turn (undefined means no
-  // features), and that omitting the dependency (the older tests) keeps the name-only brain line.
+test("a brain turn whose featureIndex returns undefined has no [features] fact (evo-a3)", async () => {
+  // Purpose: prove undefined means no features and leaves no empty line.
   const { deps: given } = deps({
     journal: { history: async () => [], others: async () => [], since: async () => [] },
     tasksLine: async () => undefined,
     deferredLine: async () => undefined,
-    features: () => ["alpha"],
     featureIndex: () => undefined,
   });
   const brain = await buildContext(given, "telegram", { seq: 1, text: "hi" });
   expect(brain.messages[0]!.text).not.toContain("[features]");
   expect(brain.facts.map((fact) => fact.name)).not.toContain("features");
-  const mouth = await buildContext(given, "telegram", { seq: 1, text: "hi", mouth: { woken: true } });
-  expect(mouth.facts.find((fact) => fact.name === "features")?.text).toBe("[features] Your features, run inside a task: alpha");
 });
 
 test("a brain turn puts the last three local days' notes between [members] and [now], and a mouth turn omits them (d-recentnotes-1)", async () => {
@@ -876,7 +805,7 @@ test("a brain turn puts the last three local days' notes between [members] and [
     expect(brain.system).not.toContain("[notes]");
     expect(brain.messages.slice(0, -1)).toEqual([{ role: "user", text: "earlier" }]);
 
-    const mouth = await buildContext(given, "thread:1", { seq: 5, text: "hi", mouth: { woken: true } });
+    const mouth = await buildContext(given, "thread:1", { seq: 5, text: "hi", mouth: {} });
     expect(mouth.facts.map((fact) => fact.name)).not.toContain("notes");
     expect(mouth.messages.at(-1)!.text).not.toContain("[notes]");
     expect(mouth.system).toBe(brain.system);
@@ -1008,7 +937,7 @@ test("a brain turn carries the [skills] index right after [features] in its last
       journal: { history: async () => [event({ seq: 1, kind: "owner_said", payload: { text: "earlier" } })], others: async () => [], since: async () => [] },
       tasksLine: async () => undefined,
       deferredLine: async () => undefined,
-      features: () => ["alpha"],
+      featureIndex: () => "[features] alpha",
       skillIndex: () => { calls++; return skillIndex(root); },
     });
     const brain = await buildContext(given, "telegram", { seq: 5, text: "hi" });
@@ -1020,7 +949,7 @@ test("a brain turn carries the [skills] index right after [features] in its last
     expect(brain.system).toBe("SYSTEM");
     expect(brain.system).not.toContain("[skills]");
     expect(brain.messages.slice(0, -1)).toEqual([{ role: "user", text: "earlier" }]);
-    const mouth = await buildContext(given, "telegram", { seq: 5, text: "hi", mouth: { woken: true } });
+    const mouth = await buildContext(given, "telegram", { seq: 5, text: "hi", mouth: {} });
     expect(calls).toBe(1);
     expect(mouth.system).toBe(brain.system);
     expect(mouth.messages.slice(0, -1)).toEqual(brain.messages.slice(0, -1));
@@ -1058,7 +987,7 @@ test("a brain turn carries the [topics] index right after [skills] in its last-m
       journal: { history: async () => [event({ seq: 1, kind: "owner_said", payload: { text: "earlier" } })], others: async () => [], since: async () => [] },
       tasksLine: async () => undefined,
       deferredLine: async () => undefined,
-      features: () => ["alpha"],
+      featureIndex: () => "[features] alpha",
       skillIndex: () => "[skills] Skills in skill-lib/skills/ (read SKILL.md for details):\n- weather: Reads the forecast.",
       topicIndex: () => { calls++; return topicIndex(root); },
     });
@@ -1071,7 +1000,7 @@ test("a brain turn carries the [topics] index right after [skills] in its last-m
     expect(brain.system).toBe("SYSTEM");
     expect(brain.system).not.toContain("[topics]");
     expect(brain.messages.slice(0, -1)).toEqual([{ role: "user", text: "earlier" }]);
-    const mouth = await buildContext(given, "telegram", { seq: 5, text: "hi", mouth: { woken: true } });
+    const mouth = await buildContext(given, "telegram", { seq: 5, text: "hi", mouth: {} });
     expect(calls).toBe(1);
     expect(mouth.system).toBe(brain.system);
     expect(mouth.messages.slice(0, -1)).toEqual(brain.messages.slice(0, -1));
@@ -1141,7 +1070,7 @@ test("a brain owner turn alone asks for the recall cue and places it in the trai
   expect(names.slice(-3)).toEqual(["recall", "tag", "trigger"]);
   expect(calls).toEqual([{ conv: "telegram", triggerText: trigger.text, triggerSeq: 5, visibleHistory: expect.any(Array), visibleText: "earlier\nearlier reply" }]);
   calls.length = 0;
-  const mouth = await buildContext(given, "telegram", { ...trigger, mouth: { woken: true } });
+  const mouth = await buildContext(given, "telegram", { ...trigger, mouth: {} });
   const wake = await buildContext(given, "telegram", { seq: 5, text: wakeInput("telegram", [{ kind: "reminder", at: AT, text: "x" }], "UTC") });
   const host = await buildContext(given, "telegram", { seq: 5, text: "maintenance", wake: true });
   for (const context of [mouth, wake, host]) expect(context.facts.map((fact) => fact.name)).not.toContain("recall");

@@ -8,7 +8,7 @@ import type { ModelChoice } from "../../agent/model-choice";
 import type { CatalogLayer, ModelInfo, ProviderModels, TtsModelInfo } from "../../config/provider-models";
 import type { Lang } from "../../voice/host-lines";
 import type { promptCalls } from "../../ops/prompt-record";
-import { sttOrder } from "../../voice/speech";
+import { sttOrderModels } from "../../voice/speech";
 import type { createTelegramApi } from "./telegram-api";
 import { MODEL_LINES } from "./telegram-lines";
 import type { TgCallback } from "./telegram-poll";
@@ -86,7 +86,7 @@ const isActive = (choice: ModelChoice, layer: ModelLayer, provider: ProviderView
 };
 // Show the configured STT order on its own screens (d-sttpick-2).
 const sttLine = (choice: ModelChoice, language: Lang): string => {
-  const order = sttOrder(choice.voice().stt.provider);
+  const order = sttOrderModels(choice.voice().stt, choice.elevenLabsAvailable());
   return MODEL_LINES[language].sttChain(order.stt.join(" → "), order.transcribe.join(" → "));
 };
 
@@ -228,8 +228,15 @@ export function modelMainScreen(choice: ModelChoice, language: Lang, justChanged
   const mouthEnabled = choice.mouthEnabled();
   const tail = (layer: ModelLayer): string => layer === "t" ? lines.taskTail : layer === "vision" ? lines.visionTail
     : layer === "mouth" ? (mouthEnabled ? lines.mouthOnTail : lines.mouthOffTail) : "";
+  // A local voice pick shows the name the service gave (k-localname-1); a cloud pick stays its model id.
+  const shown = (layer: ModelLayer): string => {
+    if (layer !== "s" && layer !== "v") return active(choice, layer);
+    const held = choice.voice()[layer === "s" ? "stt" : "tts"];
+    const loaded = choice.localModel(held.provider);
+    return loaded === undefined ? active(choice, layer) : `${held.provider} · ${loaded ?? lines.localNoName}`;
+  };
   const body = MODEL_LAYERS.flatMap((layer) => [
-    `${names[layer]}${lines.separator}${layer === "t" ? taskLabel(choice, language) : layer === "j" && choice.judge() === "off" ? lines.off : active(choice, layer)}${tail(layer)}`,
+    `${names[layer]}${lines.separator}${layer === "t" ? taskLabel(choice, language) : layer === "j" && choice.judge() === "off" ? lines.off : shown(layer)}${tail(layer)}`,
     ...(layer === "s" ? [sttLine(choice, language)] : []),
   ]).concat(controls ? [controlLine(choice, language)] : []).join("\n");
   const buttons = MODEL_LAYERS.flatMap((layer) => {
@@ -387,7 +394,7 @@ export function createModelPicker(deps: ModelPickerDeps): {
   return {
     async show() {
       justChanged = undefined;
-      await Promise.all([catalog?.refresh(), choice.refreshJudgeChoices()]);
+      await Promise.all([catalog?.refresh(), choice.refreshJudgeChoices(), choice.refreshLocalModels()]);
       return main();
     },
     onCallback,

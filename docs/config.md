@@ -121,11 +121,12 @@ A persisted edit takes effect on restart unless the caller also applies it at ru
 
 | Path | Type | Default | Allowed values | Risk | Description | Telegram can change |
 | --- | --- | --- | --- | --- | --- | --- |
-| <code>voice</code> | <code>object</code> | <code>{"stt":{"provider":"elevenlabs","model":"scribe_v3_live"},"tts":{"provider":"fish","model":"s2.1-pro-free"},"waitLineMs":1500}</code> | See child fields | normal | The audio channel's speech models. | Yes |
-| <code>voice.stt</code> | <code>object</code> | <code>{"provider":"elevenlabs","model":"scribe_v3_live"}</code> | See child fields | normal | The speech-to-text model for the audio channel. | Yes |
+| <code>voice</code> | <code>object</code> | <code>{"stt":{"provider":"elevenlabs","model":"scribe_v3_live"},"tts":{"provider":"fish","model":"s2.1-pro-free"},"sttBatchModel":"gemini-3.8-flash","waitLineMs":1500}</code> | See child fields | normal | The audio channel's speech models. | Yes |
+| <code>voice.stt</code> | <code>object</code> | <code>{"provider":"elevenlabs","model":"scribe_v3_live"}</code> | See child fields | normal | The speech-to-text model for the audio channel; for a local service the model is the provider's name, and the loaded model is in the service's own /v1/models. | Yes |
 | <code>voice.stt.model</code> | <code>string</code> | <code>"scribe_v3_live"</code> | minLength: 1 | normal | The model identifier sent to the provider. | Yes |
 | <code>voice.stt.provider</code> | <code>string</code> | <code>"elevenlabs"</code> | minLength: 1 | normal | The provider that serves this model. | Yes |
-| <code>voice.tts</code> | <code>object</code> | <code>{"provider":"fish","model":"s2.1-pro-free"}</code> | See child fields | normal | The text-to-speech model for the audio channel. | Yes |
+| <code>voice.sttBatchModel</code> | <code>string</code> | <code>"gemini-3.8-flash"</code> | Any string | normal | The Gemini model that transcribes a whole recording, and a live turn when the picked provider fails. | Yes |
+| <code>voice.tts</code> | <code>object</code> | <code>{"provider":"fish","model":"s2.1-pro-free"}</code> | See child fields | normal | The text-to-speech model for the audio channel; for a local service the model is the provider's name, and the loaded model is in the service's own /v1/models. | Yes |
 | <code>voice.tts.model</code> | <code>string</code> | <code>"s2.1-pro-free"</code> | minLength: 1 | normal | The model identifier sent to the provider. | Yes |
 | <code>voice.tts.provider</code> | <code>string</code> | <code>"fish"</code> | minLength: 1 | normal | The provider that serves this model. | Yes |
 | <code>voice.waitLineMs</code> | <code>integer</code> | <code>1500</code> | Any integer | normal | How long after a spoken reply is submitted without its first text one of the agent's own wait lines may be spoken ahead of it (k-filler-1); 0 turns the wait line off. | Yes |

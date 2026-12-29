@@ -291,7 +291,7 @@ test("self, a thread, chat and telegram find the mcp__ tools and the five provid
     sigAbort.abort();
     expect(seenSignal!.aborted).toBe(true);
 
-    // A mouth turn on `chat` declares only hand_to_brain and never an mcp__ tool or tool_search.
+    // A mouth turn on `chat` declares no tool at all (k-mouthroute-1).
     const { faux, models, agent } = fauxSetup();
     const mouthTools: string[][] = [];
     faux.setResponses([
@@ -326,9 +326,9 @@ test("self, a thread, chat and telegram find the mcp__ tools and the five provid
       seq: 1,
       text: "hi",
       signal: controllerAbort.signal,
-      mouth: { woken: false },
+      mouth: { onRoute: () => {} },
     })) void _;
-    expect(mouthTools).toEqual([["hand_to_brain"]]);
+    expect(mouthTools).toEqual([[]]);
   } finally {
     rmSync(promptDir, { recursive: true, force: true });
     await tasks.close();

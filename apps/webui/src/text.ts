@@ -282,6 +282,8 @@ const en = {
   "models.vision": "Vision",
   "models.stt": "Speech to text",
   "models.tts": "Text to speech",
+  "models.localLoaded": "Loaded in the service: {model}",
+  "models.localNoName": "the local service gave no model name",
   "models.engine": "Search engine",
   "models.engine.keys": "Keys set: {list}",
   "models.engine.withKey": "{name} (key set)",

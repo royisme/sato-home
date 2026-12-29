@@ -3,7 +3,8 @@
 // input to the conversation it names (`conv`): a note, an input to `self`, a task result or reminder
 // the old path handed to the phone (`toPhone`), or a task result whose task has `conv`. Intake alone
 // calls the controller; its wake callback uses this module's row preparation and channel sends; a
-// turn in `self`, or in a thread no channel carries (k-thread-1), sends nothing. The no-answer move is `no-answer.ts`.
+// turn in `self`, or in a thread no channel carries (k-thread-1), sends nothing.
+// The no-answer move is `no-answer.ts`, the segment sender `wake-speech.ts`.
 // Caller: run.ts. Tests replace the clock, timers and ports, with the real notifier and database.
 
 import type { SqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite";
@@ -13,14 +14,17 @@ import { quietEnd, sendsAtNight, type QuietHours } from "../reach/quiet";
 import type { NightFacts } from "../reach/night-send";
 import { wakeInput, type WakeEvent } from "../controller/context";
 import { namedFiles } from "../agent/deliverables";
-import { append, isSilentReply, isThread, saidText, SILENT_MARKER, type Conv, type Journal, type OwnConv, type ThreadConv } from "./journal";
+import { append, isSilentReply, isThread, saidText, type Conv, type Journal, type OwnConv, type ThreadConv } from "./journal";
 import type { Intake, WakeHold, WakeTalk } from "./intake";
 import { moveIfMissed, spokenOf } from "./no-answer";
 import { createStandby } from "./delivery-standby";
 import { createDeliveryRoutine, runSelfRows } from "./delivery-routine";
+import { unspokenYet } from "./heard";
 import type { Threads } from "./threads";
 import { readThinkFacts } from "./think-facts";
 import { isStaleNote } from "./post-note";
+import { newestThinkSeq } from "./asked-questions";
+import { createWakeSpeech, type WakeSpeechEnd } from "./wake-speech";
 
 export type StandbyCause = "idle" | "button" | "left";
 
@@ -46,9 +50,6 @@ export const WAKE_TEXT_CUT = 2000;
 /** The owner's five-minute window for recent speech on voice or recent words in `chat` (k-present-1, k-pagemain-1). */
 const PRESENT_MS = 5 * 60_000;
 
-/** The send failure when a wake's channel has lost its port. */
-const NO_PORT = "no port";
-
 /** The host's line under a note the owner wrote after (d-notestale-1): its words were not sent. */
 const STALE_NOTE = "[event] This note was not sent: the owner wrote here after you wrote it.";
 
@@ -64,7 +65,6 @@ export type DeliveryDeps = {
   notifier: Pick<Notifier, "list" | "get">;
   journal: Pick<Journal, "add" | "heard">;
   wake: Intake["wake"];
-  oneMind?(): boolean;
   ports: Partial<Record<OwnConv, DeliveryPort>> & { telegram: DeliveryPort; thread?(conv: ThreadConv): DeliveryPort | undefined };
   quiet(): QuietHours;
   /** Space names for a bound routine's reckoning (evo-c1); absent, its key is stated instead. */
@@ -223,16 +223,17 @@ export function createDelivery(deps: DeliveryDeps) {
 
   /**
    * Each segment takes the conversation with `hold` before its send and gives it back when the send
-   * settles (k-mind-1 item c); the model's stream is read on while a segment waits. A cut segment
-   * stops the brain at once and marks its row with what was heard before it (item d). True when the
-   * wake ended cut (d-notesay-1).
+   * settles (k-mind-1 item c); the model's stream is read on while a segment waits. After the sends the
+   * turn's row says what the owner heard (item d, k-cutwork-1); a cut segment stops the brain only with
+   * one mind. True when a segment was cut (d-notesay-1). A send that fails leaves the rows pending, but for the
+   * notes that were spoken before it with two minds.
    *
    * A row is told in one conversation at a time (d-tellonce-1): the pass skips a row another pass is
    * telling, and a row whose rule now names another conversation, which it leaves pending and gives to
    * `take()`. A failed send can outlive the loss of its port, so record why it failed before
    * releasing claims and taking the rows again.
    */
-  async function pass(conv: Conv, rowIds: string[], talk: WakeTalk, holdSlot: WakeHold, options: { staleNotes?: boolean; literalTalk?: boolean; textOf?: ReadonlyMap<string, string> } = {}): Promise<boolean> {
+  async function pass(conv: Conv, rowIds: string[], talk: WakeTalk, holdSlot: WakeHold, options: { twoMinds?: true; staleNotes?: boolean; literalTalk?: boolean; textOf?: ReadonlyMap<string, string> } = {}): Promise<boolean> {
     const rows: StoredNotification[] = [];
     const events: WakeEvent[] = [];
     const claimed: string[] = [];
@@ -274,7 +275,7 @@ export function createDelivery(deps: DeliveryDeps) {
       if (rows.length === 0) return false;
       events.sort((a, b) => a.at - b.at);
       rows.sort((a, b) => a.createdAt - b.createdAt);
-      const text = wakeInput(conv, events, deps.quiet().timeZone, deps.oneMind?.() === true);
+      const text = wakeInput(conv, events, deps.quiet().timeZone, options.twoMinds !== true);
       // The trigger carries the largest count of its rows (k-hop-1), so the turns it starts count
       // from there; a wake at 0 keeps today's payload, which no input reads beyond `rows` and `text`.
       const hop = Math.max(...rows.map((row) => row.hop));
@@ -290,86 +291,39 @@ export function createDelivery(deps: DeliveryDeps) {
       });
       if (own) selfRows = rows;
       const kept = own || (isThread(conv) && port() === undefined);
-      let full = "";
-      let segment = "";
-      let sending = Promise.resolve();
-      let failure: Error | undefined;
-      /** The owner cut this wake's speech: it is told, and no later segment is spoken (section 2a, "Results"). */
-      let cut = false;
-      let spoke: number | undefined;
-      let spokeAt: number | undefined;
-      let ended: number | undefined;
-      /** The segments that played in full, as the turn wrote them, then the part the port reports the owner heard of a cut segment (k-mind-1 item d, d-heardpart-1). */
-      let played = "";
-      const sendSegment = (eof: boolean) => {
-        const raw = segment;
-        const said = raw.trim();
-        if (kept || said === "" || isSilentReply(full)) { segment = ""; return; }
-        // A model segment can end inside the marker. Keep its text until the next segment or EOF.
-        if (!eof && SILENT_MARKER.startsWith(full.trimStart())) return;
-        segment = "";
-        sending = sending.then(async () => {
-          if (failure !== undefined || cut) return;
-          const slot = await holdSlot();
-          // Read each time: the owner's words or `abort` can stop the brain while this segment holds the slot.
-          const stopped = () => slot.controller?.signal.aborted === true;
-          try {
-            // The brain was stopped while it held the slot: nothing more is spoken.
-            if (stopped()) {
-              cut = true;
-              return;
-            }
-            if (spoke === undefined) {
-              const latest = await deps.database.get<{ seq: number }>("SELECT COALESCE(MAX(seq), 0) AS seq FROM ha_events");
-              spoke = latest?.seq ?? 0;
-              spokeAt = deps.now();
-            }
-            const channel = port();
-            if (channel === undefined) throw new Error(NO_PORT);
-            const result = await channel.send(said, { seq });
-            if (!result.ok) throw new Error(result.reason);
-            const done = await deps.database.get<{ seq: number }>("SELECT COALESCE(MAX(seq), 0) AS seq FROM ha_events");
-            ended = done?.seq ?? 0;
-            if (result.cut === true) {
-              played += result.heard ?? "";
-              cut = true;
-              // The owner's next words may find no tail, so the cut stops the brain here: no later round runs.
-              slot.controller?.abort();
-              return;
-            }
-            played += raw;
-            if (stopped()) cut = true;
-          } finally {
-            slot.release();
-          }
-        }).catch((error: unknown) => {
-          failure = error instanceof Error ? error : new Error(String(error));
-          lostPort ||= failure.message === NO_PORT || port() === undefined;
-        });
-      };
+      // The newest of the owner's messages this turn answers, from the rows it claimed: intake can still hold one that was told already.
+      const asked = newestThinkSeq(claimed);
+      const speech = createWakeSpeech({ database: deps.database, conv, seq, kept, port, holdSlot: () => holdSlot(asked), now: deps.now });
+      let end: WakeSpeechEnd;
       try {
-        for await (const delta of talk(seq, text, () => sendSegment(options.literalTalk === true))) {
-          full += delta;
-          segment += delta;
-        }
-        sendSegment(true);
+        for await (const delta of talk(seq, text, () => speech.sendSegment(options.literalTalk === true))) speech.push(delta);
+        speech.sendSegment(true);
       } catch (error) {
         lostPort ||= !kept && port() === undefined;
         throw error;
       } finally {
         // A partial model failure must settle sends before intake releases the conversation.
-        await sending;
+        end = await speech.settled();
+        lostPort ||= end.lostPort;
         if (own && selfRows === rows) selfRows = undefined;
       }
-      if (failure !== undefined) throw failure;
-      // The brain's row says what the owner heard, whether the turn or intake's wrapper wrote it (k-mind-1 item d).
-      if (cut) await deps.journal.heard(conv, seq, played.trim());
-      const outcome = kept ? "kept" : cut ? "cut" : isSilentReply(full) ? "silent" : "sent";
-      if (outcome === "silent") deps.onStage("wake_silent", { conv, rows: rows.length });
+      const { full, cut, withdrawn, played, spoke, spokeAt, ended } = end;
+      // The brain's row says what the owner heard, whether the turn or intake's wrapper wrote it (k-mind-1 item d), also
+      // of a wake whose later send failed (k-cutwork-1). With one mind only a cut changes the row; the row of a withdrawn
+      // answer gets what had played and stays `unspoken` (k-oldanswer-1).
+      const settled = await speech.settleRow();
+      if (end.failure === undefined && !settled && cut) await deps.journal.heard(conv, seq, played.trim());
+      const outcome = kept ? "kept" : withdrawn ? "withdrawn" : cut ? "cut" : isSilentReply(full) ? "silent" : "sent";
+      if (end.failure === undefined && outcome === "silent") deps.onStage("wake_silent", { conv, rows: rows.length });
       const spokeFields = spoke === undefined ? {} : { spoke, spoke_at: spokeAt };
-      const moved = await deps.database.transaction(async (tx) => {
+      // A failed send tells no row, but for the notes already spoken: each is a segment of its own, so the retry sends the others.
+      const told = end.failure === undefined ? rows
+        : options.twoMinds === true && options.literalTalk === true
+          ? await notesOf(seq).then((notes) => rows.filter((row) => notes.some((note, index) => note.row === row.id && end.delivered.has(index))))
+          : [];
+      const moved = told.length === 0 ? 0 : await deps.database.transaction(async (tx) => {
         let count = 0;
-        for (const row of rows) {
+        for (const row of told) {
           // Same told state as notifier.acknowledge; the journal row must commit with it.
           await tx.run("UPDATE ha_notifications SET status = 'acknowledged' WHERE id = ?", row.id);
           await append(tx, { at: deps.now(), kind: "delivery", conv, payload: { row: row.id, outcome, wake: seq, ...spokeFields } });
@@ -380,6 +334,7 @@ export function createDelivery(deps: DeliveryDeps) {
         return count;
       });
       if (moved > 0) void take().catch(() => deps.onStage("delivery_failed"));
+      if (end.failure !== undefined) throw end.failure;
       return cut;
     } finally {
       for (const id of claimed) telling.delete(id);
@@ -387,38 +342,41 @@ export function createDelivery(deps: DeliveryDeps) {
     }
   }
 
+  /** The notes of the wake `seq` as their writers wrote them, in the order they are spoken. */
+  const notesOf = (seq: number): Promise<{ row: string; text: string }[]> => deps.database.all(
+    `SELECT row.value AS row, json_extract(note.payload, '$.text') AS text
+       FROM ha_events AS wake, json_each(wake.payload, '$.rows') AS row
+       JOIN ha_events AS note ON note.kind = 'note' AND json_extract(note.payload, '$.row') = row.value
+      WHERE wake.seq = ? ORDER BY note.seq`,
+    seq,
+  );
+
   /**
    * The note pass's stream in place of a model's (d-notesay-1): each note of the wake, as its writer
    * wrote it in the journal row of kind `note` (`post-note.ts`), is one segment; then the agent's line
    * of `conv` holds them all. A second model turn re-decided these words and dropped 9 of 13.
    */
-  const noteTalk = (conv: Conv): WakeTalk => async function* (seq, _text, onSegmentEnd) {
-    const notes = await deps.database.all<{ text: string }>(
-      `SELECT json_extract(note.payload, '$.text') AS text
-         FROM ha_events AS wake, json_each(wake.payload, '$.rows') AS row
-         JOIN ha_events AS note ON note.kind = 'note' AND json_extract(note.payload, '$.row') = row.value
-        WHERE wake.seq = ? ORDER BY note.seq`,
-      seq,
-    );
+  const noteTalk = (conv: Conv, twoMinds?: true): WakeTalk => async function* (seq, _text, onSegmentEnd) {
+    const notes = await notesOf(seq);
     for (const note of notes) {
       yield note.text;
       onSegmentEnd();
     }
     const full = notes.map((note) => note.text).join("\n\n");
-    await deps.journal.add({ kind: "agent_said", conv, payload: { reply_to: seq, full, heard: full, interrupted: false, mind: "brain" } });
+    await deps.journal.add({ kind: "agent_said", conv, payload: { reply_to: seq, full, heard: full, interrupted: false, mind: "brain", ...(twoMinds === true ? unspokenYet(full) : {}) } });
     deps.onStage("note_said", { conv, rows: notes.length, chars: full.length });
   };
 
   /**
    * A note to page, device, telegram or chat is the agent's words for the owner (d-notesay-1): its rows are
    * delivered first with `noteTalk` and no model turn, then the batch's other rows run `talk` in a
-   * pass of their own. A cut note ends the wake there: intake gives one wake one controller and the cut
-   * stopped it, so the other rows stay pending for the next `take()`. `self` and threads run the whole
+   * pass of their own. A cut note ends the wake there: the owner is speaking, so the other rows stay
+   * pending for the next `take()`. `self` and threads run the whole
    * batch through `talk`. A note is stale when the owner wrote in `conv` after its writer's journal row
    * (d-notestale-1): its words may say the opposite of the answer he got, so it runs through `talk`
    * with the other rows and the host's `STALE_NOTE` line.
    */
-  async function runWake(conv: Conv, rowIds: string[], talk: WakeTalk, holdSlot: WakeHold): Promise<void> {
+  async function runWake(conv: Conv, rowIds: string[], talk: WakeTalk, holdSlot: WakeHold, twoMinds?: true): Promise<void> {
     // A `self` batch splits (evo-c1): each space routine is reckoned and told, or stood down, in a
     // turn of its own before the unrelated rows run theirs; spaces have no timers of their own.
     if (conv === "self") {
@@ -434,8 +392,8 @@ export function createDelivery(deps: DeliveryDeps) {
     const fresh = await Promise.all(rowIds.map(async (id) => (await deps.notifier.get(id))?.kind === "note" && !(await isStaleNote(deps.database, conv, id))));
     const notes = rowIds.filter((_, index) => fresh[index]);
     const others = rowIds.filter((_, index) => !fresh[index]);
-    if (notes.length > 0 && (await pass(conv, notes, noteTalk(conv), holdSlot, { literalTalk: true }))) return;
-    if (others.length > 0) await pass(conv, others, talk, holdSlot, { staleNotes: true });
+    if (notes.length > 0 && (await pass(conv, notes, noteTalk(conv, twoMinds), holdSlot, { twoMinds, literalTalk: true }))) return;
+    if (others.length > 0) await pass(conv, others, talk, holdSlot, { twoMinds, staleNotes: true });
   }
 
   /** How the `self` turn in flight began (item 10): its oldest row's timer, a task, else a wake. */

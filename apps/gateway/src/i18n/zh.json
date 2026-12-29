@@ -23,6 +23,7 @@
   "telegram.model.sttLabel": "语音识别（STT）",
   "telegram.model.ttsLabel": "语音合成（TTS）",
   "telegram.model.sttChain": "识别顺序（失败才换下一个）：流式（板子、网页）{stream}；语音消息 {recording}",
+  "telegram.model.localNoName": "本地服务没有报出模型名",
   "telegram.model.controllerLabel": "中控",
   "telegram.model.mouthLabel": "语音小模型",
   "telegram.model.mouthOnTail": "（开：语音先由它答）",

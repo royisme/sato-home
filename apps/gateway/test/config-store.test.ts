@@ -37,6 +37,36 @@ describe("schema", () => {
   test("config.ts reads the defaults of a fresh home", () => {
     expect(config.providers.llm.model).toBe(defaultConfig().controller.llm.model);
   });
+  test("a local provider loads as the provider's own name, is not repaired and is written back on the next save (k-localname-1)", () => {
+    const env = tempEnv();
+    mkdirSync(env.HOMEAGENT_HOME, { recursive: true });
+    const raw = {
+      voice: {
+        stt: { provider: "cohere-local", model: "cohere-transcribe-2.0" },
+        tts: { provider: "breeze-local", model: "breeze-tts-2-q3-q4-offloadte" },
+      },
+    };
+    writeFileSync(file(env, "config.json"), JSON.stringify(raw));
+    const loaded = loadConfig(env);
+    expect(loaded.repaired).toBeUndefined();
+    expect(loaded.config.voice.stt).toEqual({ provider: "cohere-local", model: "cohere-local" });
+    expect(loaded.config.voice.tts).toEqual({ provider: "breeze-local", model: "breeze-local" });
+    expect(JSON.parse(readFileSync(file(env, "config.json"), "utf8"))).toEqual(raw);
+    saveConfig({ language: "zh" }, env);
+    const saved = JSON.parse(readFileSync(file(env, "config.json"), "utf8"));
+    expect(saved.voice.stt).toEqual({ provider: "cohere-local", model: "cohere-local" });
+    expect(saved.voice.tts).toEqual({ provider: "breeze-local", model: "breeze-local" });
+  });
+  test("other provider pairs stay as stored, and voice.sttBatchModel defaults to gemini-3.8-flash and refuses / (k-localname-1)", () => {
+    for (const pair of [
+      { provider: "omnivoice", model: "omnivoice" },
+      { provider: "elevenlabs", model: "scribe_v3_live" },
+      { provider: "fish", model: "s2.1-pro-free" },
+      { provider: "google", model: "gemini-3.5-transcribe-live" },
+    ]) expect(ConfigSchema.parse({ voice: { tts: pair } }).voice.tts).toEqual(pair);
+    expect(ConfigSchema.parse({}).voice.sttBatchModel).toBe("gemini-3.8-flash");
+    expect(ConfigSchema.safeParse({ voice: { sttBatchModel: "gemini/3.8" } }).success).toBe(false);
+  });
 });
 
 describe("executor sandbox", () => {

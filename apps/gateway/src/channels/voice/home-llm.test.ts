@@ -2,6 +2,7 @@
 
 import { beforeAll, describe, expect, it } from "bun:test";
 import { APIError, initializeLogger, isFlushSentinel, llm } from "@livekit/agents";
+import type { OwnerOptions } from "../../coordinator/intake";
 import { DEVICE_TAG, HomeLLM, PAGE_TAG, REPLY_TO_EXTRA } from "./home-llm";
 
 beforeAll(() => {
@@ -301,5 +302,176 @@ describe("HomeLLM", () => {
 
     expect(finished).toBe(true);
     expect(items).toEqual([]);
+  });
+});
+
+describe("HomeLLM voice_reply (k-voiceturn-1)", () => {
+  const STOPPED = 1000;
+  const ZERO = STOPPED * 1000;
+  const METRICS = { stoppedSpeakingAt: STOPPED, transcriptionDelay: 0.12, endOfTurnDelay: 0.25 };
+
+  /** One stream over a fake intake and a fake clock; returns the one voice_reply it logged. */
+  const runReply = async (
+    body: (at: (ms: number) => void, options: OwnerOptions, message: llm.ChatMessage) => AsyncIterable<string>,
+    withMetrics = true,
+  ): Promise<Record<string, unknown> | undefined> => {
+    const stages: Array<{ stage: string; fields?: Record<string, unknown> }> = [];
+    let clock = ZERO + 300;
+    const at = (ms: number) => { clock = ZERO + ms; };
+    const chatCtx = llm.ChatContext.empty();
+    const message = chatCtx.addMessage({ role: "user", content: "hello", ...(withMetrics ? { metrics: { ...METRICS } } : {}) });
+    const homeLlm = new HomeLLM({
+      now: () => clock,
+      onStage: (stage, fields) => stages.push({ stage, fields }),
+      intake: {
+        async *owner(_conv, _text, options) {
+          yield* body(at, options ?? {}, message);
+        },
+        cut: () => {},
+      },
+    });
+    for await (const _chunk of homeLlm.chat({ chatCtx })) {
+      // drain
+    }
+    const replies = stages.filter((stage) => stage.stage === "voice_reply");
+    expect(replies).toHaveLength(1);
+    return replies[0]!.fields;
+  };
+
+  it("logs end text with every time but tool_ms for a text reply", async () => {
+    // Purpose: a reply with text and metrics has one voice_reply from the owner's last word, with no tool_ms.
+    const fields = await runReply(async function* (at, options) {
+      options.onSeq?.(42);
+      at(400);
+      yield "hello";
+      at(500);
+    });
+    expect(fields).toEqual({ room: "device", seq: 42, end: "text", stt_ms: 120, turn_ms: 250, text_ms: 400, end_ms: 500 });
+  });
+
+  it("logs tool_ms before text_ms when a round ended in tool calls before any text", async () => {
+    // Purpose: the brain's tool call first puts tool_ms at the round end, before the first speakable text.
+    const fields = await runReply(async function* (at, options) {
+      options.onSeq?.(7);
+      at(350);
+      options.onSegmentEnd?.();
+      at(600);
+      yield "looking";
+      at(800);
+    });
+    expect(fields).toEqual({ room: "device", seq: 7, end: "text", stt_ms: 120, turn_ms: 250, tool_ms: 350, text_ms: 600, end_ms: 800 });
+    expect(fields!.tool_ms as number).toBeLessThan(fields!.text_ms as number);
+  });
+
+  it("logs end cut with tool_ms and end_ms and no text_ms when aborted in the silence", async () => {
+    // Purpose: a reply cut after a tool round and before any text still says how long the owner waited and that it was cut.
+    const stages: Array<{ stage: string; fields?: Record<string, unknown> }> = [];
+    let clock = ZERO + 350;
+    const hold = Promise.withResolvers<void>();
+    const ready = Promise.withResolvers<void>();
+    const chatCtx = llm.ChatContext.empty();
+    chatCtx.addMessage({ role: "user", content: "hello", metrics: { ...METRICS } });
+    const homeLlm = new HomeLLM({
+      now: () => clock,
+      onStage: (stage, fields) => stages.push({ stage, fields }),
+      intake: {
+        async *owner(_conv, _text, options) {
+          options?.onSeq?.(9);
+          options?.onSegmentEnd?.();
+          ready.resolve();
+          await hold.promise;
+        },
+        cut: () => {
+          clock = ZERO + 700;
+          hold.resolve();
+        },
+      },
+    });
+    const stream = homeLlm.chat({ chatCtx });
+    const pending = stream.next();
+    await ready.promise;
+    stream.close();
+    expect((await pending).done).toBe(true);
+    expect(stages.filter((stage) => stage.stage === "voice_reply")).toEqual([
+      { stage: "voice_reply", fields: { room: "device", seq: 9, end: "cut", stt_ms: 120, turn_ms: 250, tool_ms: 350, end_ms: 700 } },
+    ]);
+  });
+
+  it("writes no tool_ms for a round end that came after text", async () => {
+    // Purpose: with the mouth on intake also calls onSegmentEnd at the reply's end; text already came, so it is not a tool call.
+    const fields = await runReply(async function* (at, options) {
+      options.onSeq?.(5);
+      at(300);
+      yield "first ";
+      at(500);
+      options.onSegmentEnd?.();
+      at(600);
+      yield "second";
+      at(700);
+    });
+    expect(fields).toEqual({ room: "device", seq: 5, end: "text", stt_ms: 120, turn_ms: 250, text_ms: 300, end_ms: 700 });
+  });
+
+  it("logs end silent without tool_ms or text_ms for a [SILENT] reply with the mouth's segment end", async () => {
+    // Purpose: a silent reply keeps the metrics times but writes neither tool_ms nor text_ms.
+    const fields = await runReply(async function* (at, options) {
+      options.onSeq?.(11);
+      at(300);
+      yield "[SILENT]";
+      at(400);
+      options.onSegmentEnd?.();
+      at(500);
+    });
+    expect(fields).toEqual({ room: "device", seq: 11, end: "silent", stt_ms: 120, turn_ms: 250, end_ms: 500 });
+    expect(fields).not.toHaveProperty("tool_ms");
+    expect(fields).not.toHaveProperty("text_ms");
+  });
+
+  it("logs end failed and still propagates the error to LiveKit when intake throws", async () => {
+    // Purpose: a throwing intake writes end failed with the times it has and the error still reaches LiveKit unchanged.
+    const boom = new Error("turn failed");
+    const stages: Array<{ stage: string; fields?: Record<string, unknown> }> = [];
+    const chatCtx = llm.ChatContext.empty();
+    chatCtx.addMessage({ role: "user", content: "hello", metrics: { ...METRICS } });
+    const homeLlm = new HomeLLM({
+      now: () => ZERO + 300,
+      onStage: (stage, fields) => stages.push({ stage, fields }),
+      intake: {
+        async *owner(_conv, _text, options) {
+          options?.onSeq?.(13);
+          throw boom;
+        },
+        cut: () => {},
+      },
+    });
+    const errors: unknown[] = [];
+    homeLlm.on("error", (ev) => errors.push(ev.error));
+    for await (const _chunk of homeLlm.chat({ chatCtx })) {
+      // drain
+    }
+    expect(errors).toEqual([boom]);
+    expect(stages.filter((stage) => stage.stage === "voice_reply")).toEqual([
+      { stage: "voice_reply", fields: { room: "device", seq: 13, end: "failed", stt_ms: 120, turn_ms: 250, end_ms: 300 } },
+    ]);
+  });
+
+  it("reads metrics at the end of the run, and writes only room, seq and end when they were never set", async () => {
+    // Purpose: LiveKit fills the owner message's metrics after an early reply starts; with no metrics the line has no times.
+    const late = await runReply(async function* (at, options, message) {
+      options.onSeq?.(21);
+      message.metrics = { ...METRICS };
+      at(400);
+      yield "hello";
+      at(500);
+    }, false);
+    expect(late).toEqual({ room: "device", seq: 21, end: "text", stt_ms: 120, turn_ms: 250, text_ms: 400, end_ms: 500 });
+
+    const never = await runReply(async function* (at, options) {
+      options.onSeq?.(22);
+      at(400);
+      yield "hello";
+      at(500);
+    }, false);
+    expect(never).toEqual({ room: "device", seq: 22, end: "text" });
   });
 });

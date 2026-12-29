@@ -119,6 +119,7 @@ export type Config = {
   workspace: { root: string };
   providers: {
     stt: { provider: string; model: string };
+    sttBatchModel: string;
     llm: { provider: string; model: string; thinking: string };
     tts: { provider: string; model: string };
   };
@@ -190,6 +191,10 @@ export const config: Config = {
     get stt() {
       refreshLiveConfig();
       return persisted.voice.stt;
+    },
+    get sttBatchModel() {
+      refreshLiveConfig();
+      return persisted.voice.sttBatchModel;
     },
     llm: persisted.controller.llm,
     get tts() {

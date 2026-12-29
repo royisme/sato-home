@@ -347,6 +347,16 @@ export function buildInstructions(personaDir: string, onStage: Stage = () => {},
   return `${shared}\n\n[thread] Your own text for thread:${thread}:\n${text}`;
 }
 
+/** What the mouth is (k-mouthroute-1): it has no tools, so the host prefix's contracts of tools and tasks are not its own. */
+const MOUTH_PREFIX = "You are the owner's agent on this Mac. The owner talks with you by voice here and by text on Telegram. You have two minds and one voice: your mouth answers at once and has no tools; your brain thinks and has your tools, your notes, your tasks and your other conversations. The owner hears both as you. You are the mouth now, and your reply is read aloud.";
+
+/** The files of the persona a mouth turn reads: who it is and who the owner is; the indexes belong to the brain. */
+const MOUTH_FILES = ["SOUL.md", "IDENTITY.md", "USER.md"] as const;
+
+/** The system text of a mouth turn (k-mouthroute-1), from the same persona files the brain reads. */
+export const buildMouthInstructions = (personaDir: string, onStage: Stage = () => {}): string =>
+  `${MOUTH_PREFIX}\n\n${loadPersona(personaDir, onStage, MOUTH_FILES)}`;
+
 /**
  * A cheap signature of the loaded files' mtimes and sizes. A different value means the owner (or
  * the dream pass) edited the persona, so the instructions are read and configured again; a missing

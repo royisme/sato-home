@@ -8,6 +8,8 @@ import { createProviderModels, type ProviderModels } from "../config/provider-mo
 import { createModelChoice } from "./model-choice";
 import { GEMINI_DECISION_MODEL } from "../controller/judge";
 import { createJudgeModels } from "../controller/judge-models";
+import { createLocalModels } from "../voice/local-models";
+import { hasElevenLabsKey } from "../voice/stt-elevenlabs-live";
 import { createPiRegistry, piFile, type PiFile } from "./pi-providers";
 
 export async function configureModels(
@@ -81,6 +83,7 @@ export async function configureModels(
       active: { stt: persisted.voice.stt, tts: persisted.voice.tts },
       read: () => ({ stt: config.providers.stt, tts: config.providers.tts }),
     },
+    elevenLabsAvailable: hasElevenLabsKey(wiring.elevenLabsKey),
     // A /model pick or CLI config set reaches the next turn and screen without a restart.
     // `known` is the registry the turns read (d-strongknown-1).
     minds: {
@@ -104,6 +107,7 @@ export async function configureModels(
       models: createJudgeModels({ directModels: googleKey.length > 0 ? [GEMINI_DECISION_MODEL] : [] }),
     },
     roles: persisted.roles, catalog,
+    localModels: createLocalModels(),
     save: (patch) => void saveConfig(patch),
     onStage: wiring.onStage,
   });

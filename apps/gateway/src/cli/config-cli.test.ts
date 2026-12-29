@@ -63,7 +63,7 @@ test("list prints every group header once and its fields under it", async () => 
   // Every line between a header and the next one belongs to it.
   const at = (header: string) => t.out.indexOf(header);
   const first = t.out.slice(at("voice") + 1, at("controller"));
-  expect(first.length).toBe(5);
+  expect(first.length).toBe(6);
   expect(first.every((line) => line.startsWith("  voice."))).toBe(true);
   expect(values(t.out, "language")).toEqual(["en"]);
   expect(values(t.out, "voice.stt.provider")).toEqual(["elevenlabs"]);
@@ -116,11 +116,12 @@ test("list with a group prints that group alone in the same format; an unknown g
   expect(await run(["list", "voice"], t.io)).toBe(0);
   expect(t.out).toEqual([
     "voice",
-    "  voice.stt.provider  elevenlabs",
-    "  voice.stt.model     scribe_v3_live",
-    "  voice.tts.provider  fish",
-    "  voice.tts.model     s2.1-pro-free",
-    "  voice.waitLineMs    1500",
+    "  voice.stt.provider   elevenlabs",
+    "  voice.stt.model      scribe_v3_live",
+    "  voice.tts.provider   fish",
+    "  voice.tts.model      s2.1-pro-free",
+    "  voice.sttBatchModel  gemini-3.8-flash",
+    "  voice.waitLineMs     1500",
   ]);
 
   const bad = io();
@@ -157,6 +158,8 @@ test("set writes a normal field through saveConfig without any question", async 
   expect(await run(["set", "voice.stt.provider", "openai"], t.io)).toBe(0);
   expect(t.questions).toEqual([]);
   expect(loadConfig(env()).config.voice.stt.provider).toBe("openai");
+  expect(await run(["set", "voice.stt.provider", "cohere-local"], t.io)).toBe(0);
+  expect(loadConfig(env()).config.voice.stt).toEqual({ provider: "cohere-local", model: "cohere-local" });
 });
 
 test("a security field asks confirm, 'n' keeps the file, 'y' writes, and --yes skips the question", async () => {

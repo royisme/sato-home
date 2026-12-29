@@ -72,6 +72,7 @@ export function voiceBackgroundJobs(
   const idle = idleJobOf({
     database, notifier, announce, timeZone,
     onStage: stage,
+    oneMind: () => { refreshLiveConfig(); return !persisted.controller.mouth.enabled; },
     ...(options.contextOf === undefined ? {} : { contextOf: options.contextOf }),
   });
   // k-frictionfacts-1: a command head that began bash calls in 3 or more tasks this week becomes one note to `self`.

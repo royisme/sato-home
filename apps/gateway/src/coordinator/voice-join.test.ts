@@ -127,7 +127,7 @@ const rig = (modes: Mode[], options: { oneMind?: boolean; wakeHolds?: boolean } 
   intake.wakeThrough({
     runWake: async (_conv, rowIds, talk, hold) => {
       woke.push(rowIds);
-      const slot = await hold();
+      const slot = (await hold())!;
       try {
         for await (const _delta of talk(100, `[wake] ${rowIds.join(",")}`, () => {})) { /* the wake's words */ }
       } finally {

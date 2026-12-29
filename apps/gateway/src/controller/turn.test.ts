@@ -1,4 +1,4 @@
-// A controller turn runs pi's agent loop until a round calls no tool, and no count of rounds ends it (k-agentloop-1); a failed response ends no segment and runs no tool; the mouth's optional hand-off reaches intake and the journal, and an accepted one leaves the next round with no tools (k-handoff-1); a round with text whose commands all took ends early (k-cmd-1); token counts hold cached prompt tokens too (d-cachecount-1); the voice pump's fields join owner words before the next request and leave the row to the pump (k-voicejoin-1); a chosen pair the registry lacks runs on the given fallback (k-provall-1); a brain turn's row counts its tool calls and names its trace, which never enters the history (k-turntrace-1); a long brain turn clears older large tool results to fixed placeholders that the prompt record holds (k-turnclear-1).
+// A controller turn runs pi's agent loop until a round calls no tool, and no count of rounds ends it (k-agentloop-1); a failed response ends no segment and runs no tool; a mouth turn declares no tool, and its mark is cut from the words, told to intake and kept in its row (k-mouthroute-1); a round with text whose commands all took ends early (k-cmd-1); token counts hold cached prompt tokens too (d-cachecount-1); the voice pump's fields join owner words before the next request and leave the row to the pump (k-voicejoin-1); a chosen pair the registry lacks runs on the given fallback (k-provall-1); a brain turn's row counts its tool calls and names its trace, which never enters the history (k-turntrace-1); a long brain turn clears older large tool results to fixed placeholders that the prompt record holds (k-turnclear-1).
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,8 +11,8 @@ import type { Models, ModelsSimpleStreamOptions } from "@earendil-works/pi-ai/mo
 import type { Receipt } from "../agent/task-commands";
 import { saidText, type JournalRow } from "../coordinator/journal";
 import type { TraceArchive, TraceTurn } from "../agent/turn-trace";
+import type { Route } from "./mouth-route";
 import { createController, sessionKey, type TurnInput } from "./turn";
-import { handOffTools } from "./hand-off";
 import type { CallResult, TurnTools } from "./tool-runtime";
 
 /** A home for the prompt records a test's turns write; remove it with `rmSync(home, { recursive: true, force: true })`. */
@@ -253,7 +253,7 @@ test("a mouth turn neither writes nor is compared with the conversation's brain 
   const brain = controller.contextOf("device");
   clock = 2;
   for await (const _ of controller.talk({
-    conv: "device", seq: 2, text: "c", signal: new AbortController().signal, mouth: { woken: false },
+    conv: "device", seq: 2, text: "c", signal: new AbortController().signal, mouth: { onRoute: () => {} },
   })) {
     /* Consume the turn. */
   }
@@ -577,7 +577,7 @@ test("a self turn's record lands in latest-controller-self.md (d-ctlprompt-1)", 
 });
 
 /** One turn of either mind (k-mind-1) on a scripted model: what it asked for, was offered, wrote and recorded. */
-const mindTurn = async (mouth: TurnInput["mouth"], replies: ReturnType<typeof fauxAssistantMessage>[], conv: TurnInput["conv"] = "telegram") => {
+const mindTurn = async (mouth: TurnInput["mouth"], replies: ReturnType<typeof fauxAssistantMessage>[], conv: TurnInput["conv"] = "telegram", oneMind = false, admitted?: boolean) => {
   const faux = fauxProvider();
   const registry = createModels();
   registry.setProvider(faux.provider);
@@ -587,7 +587,7 @@ const mindTurn = async (mouth: TurnInput["mouth"], replies: ReturnType<typeof fa
   const gotModels: string[] = [];
   const offered: (string[] | undefined)[] = [];
   const prompts: string[] = [];
-  /** Per round: the session key and tool choice the request carried (k-cachewindow-1). */
+  /** Per round: the session key the request carried, and a tool choice if there is one (k-cachewindow-1). */
   const requested: { sessionId?: string; toolChoice?: unknown }[] = [];
   let forTurn = 0;
   const added: Omit<JournalRow, "at">[] = [];
@@ -598,6 +598,7 @@ const mindTurn = async (mouth: TurnInput["mouth"], replies: ReturnType<typeof fa
       context: { label: (conv: string) => conv,
         journal: { history: async () => [], others: async () => [], since: async () => [] },
         system: () => "SYSTEM",
+        oneMind: () => oneMind,
         threads: () => [],
         tasksLine: async () => undefined,
         deferredLine: async () => undefined,
@@ -636,7 +637,7 @@ const mindTurn = async (mouth: TurnInput["mouth"], replies: ReturnType<typeof fa
       onStage: (stage, fields) => { if (stage === "controller_round") stages.push(fields ?? {}); },
     });
     let said = "";
-    for await (const delta of controller.talk({ conv, seq: 4, text: "hi", signal: new AbortController().signal, ...(mouth === undefined ? {} : { mouth }) })) said += delta;
+    for await (const delta of controller.talk({ conv, seq: 4, text: "hi", signal: new AbortController().signal, ...(admitted === undefined ? {} : { oneMind: admitted }), ...(mouth === undefined ? {} : { mouth }) })) said += delta;
     const logs = readdirSync(join(home, "logs"));
     const records = readFileSync(join(home, "logs", logs[0]!), "utf8").trim().split("\n").map((line) => JSON.parse(line) as { kind: string; chars: { tools: Record<string, number> } });
     const kinds = records.map((record) => record.kind);
@@ -646,109 +647,79 @@ const mindTurn = async (mouth: TurnInput["mouth"], replies: ReturnType<typeof fa
   }
 };
 
-test("a mouth turn whose brain is woken declares the hand-off tool but may not call it, runs on the mouth model and writes mind mouth", async () => {
-  // k-cachewindow-1: the tool is declared on every mouth request, so the request carries toolChoice "none" instead of leaving the tool out.
-  const turn = await mindTurn({ woken: true, thinkingSince: 0 }, [fauxAssistantMessage("我想想啊")]);
+test("a mouth turn declares no tool, runs on the mouth model and writes mind mouth with its route (k-mind-1, k-mouthroute-1)", async () => {
+  const turn = await mindTurn({ onRoute: () => {} }, [fauxAssistantMessage("我想想啊")]);
   expect(turn.said).toBe("我想想啊");
   expect(turn.minds).toEqual(["mouth"]);
   expect(turn.gotModels).toEqual(["mouth-model"]);
   expect(turn.forTurn).toBe(0);
-  expect(turn.offered).toEqual([["hand_to_brain"]]);
-  expect(turn.requested).toEqual([{ sessionId: sessionKey("telegram", "mouth"), toolChoice: "none" }]);
+  expect(turn.offered).toEqual([undefined]);
+  expect(turn.recordedTools).toEqual([[]]);
+  expect(turn.requested).toEqual([{ sessionId: sessionKey("telegram", "mouth") }]);
   expect(turn.kinds).toEqual(["mouth-telegram"]);
   expect(turn.stages.map((fields) => [fields.mind, fields.round])).toEqual([["mouth", 1]]);
-  expect(turn.added).toEqual([{ kind: "agent_said", conv: "telegram", payload: { reply_to: 4, full: "我想想啊", heard: "我想想啊", interrupted: false, mind: "mouth" } }]);
+  expect(turn.added).toEqual([{ kind: "agent_said", conv: "telegram", payload: { reply_to: 4, full: "我想想啊", heard: "我想想啊", interrupted: false, mind: "mouth", route: "none" } }]);
 });
 
 test("a device reply with words before [SILENT] keeps the full text as heard (d-silentheard-1)", async () => {
   const full = "好。[SILENT]";
-  const turn = await mindTurn({ woken: true, thinkingSince: 0 }, [fauxAssistantMessage(full)], "device");
-  expect(turn.added).toEqual([{ kind: "agent_said", conv: "device", payload: { reply_to: 4, full, heard: full, interrupted: false, mind: "mouth" } }]);
+  const turn = await mindTurn(undefined, [fauxAssistantMessage(full)], "device");
+  expect(turn.added).toEqual([{ kind: "agent_said", conv: "device", payload: { reply_to: 4, full, heard: "", unspoken: true, interrupted: false, mind: "brain", tool_calls: 0 } }]);
+  // With one mind the row is heard as it is written (k-cutwork-1).
+  const one = await mindTurn(undefined, [fauxAssistantMessage(full)], "device", true);
+  expect(one.added).toEqual([{ kind: "agent_said", conv: "device", payload: { reply_to: 4, full, heard: full, interrupted: false, mind: "brain", tool_calls: 0 } }]);
+});
+
+test("a voice wake keeps the mode it was admitted in when the live switch has changed: its context and its row (k-cutwork-1)", async () => {
+  const two = await mindTurn(undefined, [fauxAssistantMessage("明天有雨。")], "device", true, false);
+  expect(two.added.map((row) => row.payload)).toMatchObject([{ heard: "", unspoken: true }]);
+  expect(two.prompts[0]).not.toContain("[voice]");
+  const one = await mindTurn(undefined, [fauxAssistantMessage("明天有雨。")], "device", false, true);
+  expect(one.added.map((row) => [row.payload.heard, row.payload.unspoken])).toEqual([["明天有雨。", undefined]]);
+  expect(one.prompts[0]).toContain("[voice]");
 });
 
 test("a device reply starting with [SILENT] records nothing as heard and preserves its full text (d-silentheard-1)", async () => {
   const full = "[SILENT]\n\n我在";
-  const turn = await mindTurn({ woken: true, thinkingSince: 0 }, [fauxAssistantMessage(full)], "device");
-  expect(turn.added).toEqual([{ kind: "agent_said", conv: "device", payload: { reply_to: 4, full, heard: "", interrupted: false, mind: "mouth" } }]);
+  const turn = await mindTurn(undefined, [fauxAssistantMessage(full)], "device");
+  expect(turn.added).toEqual([{ kind: "agent_said", conv: "device", payload: { reply_to: 4, full, heard: "", interrupted: false, mind: "brain", tool_calls: 0 } }]);
 });
 
 test("a telegram reply starting with [SILENT] keeps the full text as heard (d-silentheard-1)", async () => {
   const full = "[SILENT]\n\n我在";
-  const turn = await mindTurn({ woken: true, thinkingSince: 0 }, [fauxAssistantMessage(full)], "telegram");
-  expect(turn.added).toEqual([{ kind: "agent_said", conv: "telegram", payload: { reply_to: 4, full, heard: full, interrupted: false, mind: "mouth" } }]);
+  const turn = await mindTurn(undefined, [fauxAssistantMessage(full)], "telegram");
+  expect(turn.added).toEqual([{ kind: "agent_said", conv: "telegram", payload: { reply_to: 4, full, heard: full, interrupted: false, mind: "brain", tool_calls: 0 } }]);
 });
 
-test("text then a mouth hand-off ends after one call and records the note and offered tool (k-handoff-1)", async () => {
-  const notes: (string | undefined)[] = [];
-  const turn = await mindTurn({ woken: false, handOff: (note) => { notes.push(note); } }, [
-    fauxAssistantMessage([fauxText("acknowledged"), fauxToolCall("hand_to_brain", { note: "check the current state" })], { stopReason: "toolUse" }),
-  ]);
-  expect(turn.said).toBe("acknowledged");
-  expect(turn.forTurn).toBe(0);
-  expect(turn.offered).toEqual([["hand_to_brain"]]);
-  // A mouth that may hand off carries no tool choice.
-  expect(turn.requested).toEqual([{ sessionId: sessionKey("telegram", "mouth") }]);
-  expect(turn.recordedTools).toEqual([["hand_to_brain"]]);
-  expect(notes).toEqual(["check the current state"]);
-  expect(turn.added).toEqual([{ kind: "agent_said", conv: "telegram", payload: {
-    reply_to: 4, full: "acknowledged", heard: "acknowledged", interrupted: false, mind: "mouth", handed: true, note: "check the current state",
-  } }]);
-});
-
-test("an accepted silent mouth hand-off leaves the second round with the tool declared and forbidden, for its words (k-handoff-1, k-cachewindow-1)", async () => {
-  const notes: (string | undefined)[] = [];
-  const turn = await mindTurn({ woken: false, handOff: (note) => { notes.push(note); } }, [
-    fauxAssistantMessage([fauxToolCall("hand_to_brain", {})], { stopReason: "toolUse" }),
-    fauxAssistantMessage("acknowledged"),
-  ]);
-  expect(turn.said).toBe("acknowledged");
-  // k-cachewindow-1: the second round declares the same tool and forbids the call.
-  expect(turn.offered).toEqual([["hand_to_brain"], ["hand_to_brain"]]);
-  expect(turn.requested).toEqual([{ sessionId: sessionKey("telegram", "mouth") }, { sessionId: sessionKey("telegram", "mouth"), toolChoice: "none" }]);
-  expect(turn.recordedTools).toEqual([["hand_to_brain"], ["hand_to_brain"]]);
-  expect(notes).toEqual([undefined]);
-  expect(turn.added[0]!.payload).toEqual({ reply_to: 4, full: "acknowledged", heard: "acknowledged", interrupted: false, mind: "mouth", handed: true });
-});
-
-test("a refused hand-off keeps the tool; the accepted one after it leaves the next round with the tool forbidden (k-agentloop-1, k-cachewindow-1)", async () => {
-  const notes: (string | undefined)[] = [];
-  const turn = await mindTurn({ woken: false, handOff: (note) => { notes.push(note); } }, [
-    fauxAssistantMessage([fauxToolCall("hand_to_brain", { note: "n".repeat(501) })], { stopReason: "toolUse" }),
-    fauxAssistantMessage([fauxToolCall("hand_to_brain", {})], { stopReason: "toolUse" }),
-    fauxAssistantMessage("acknowledged"),
-  ]);
-  // k-cachewindow-1: the third round still declares the tool, with toolChoice "none".
-  expect(turn.offered).toEqual([["hand_to_brain"], ["hand_to_brain"], ["hand_to_brain"]]);
-  expect(turn.requested.map((request) => request.toolChoice)).toEqual([undefined, undefined, "none"]);
-  expect(notes).toEqual([undefined]);
-  expect(turn.said).toBe("acknowledged");
-  expect(turn.added[0]!.payload).toEqual({ reply_to: 4, full: "acknowledged", heard: "acknowledged", interrupted: false, mind: "mouth", handed: true });
-});
-
-test("a mouth retry records an earlier hand-off without letting the tool be called (k-handoff-1, k-cachewindow-1)", async () => {
-  for (const handed of [{}, { note: "check the current state" }]) {
-    const turn = await mindTurn({ woken: true, handed }, [fauxAssistantMessage("reply")]);
-    // k-cachewindow-1: declared and forbidden, not left out.
-    expect(turn.offered).toEqual([["hand_to_brain"]]);
-    expect(turn.requested).toEqual([{ sessionId: sessionKey("telegram", "mouth"), toolChoice: "none" }]);
-    expect(turn.recordedTools).toEqual([["hand_to_brain"]]);
-    expect(turn.forTurn).toBe(0);
-    expect(turn.added[0]!.payload).toEqual({
-      reply_to: 4, full: "reply", heard: "reply", interrupted: false, mind: "mouth", handed: true, ...handed,
-    });
+test("a mouth's mark is cut from its words, told to intake and kept in the row, and a silent reply is still [SILENT] to the channel (k-mouthroute-1)", async () => {
+  // Purpose: prove the row never holds a mark, the caller gets only words, and onRoute is called when the route is known and again when it changes.
+  const cases: { reply: string; said: string; heard?: string; route: Route; told: Route[] }[] = [
+    { reply: "[BRAIN] 好，我看看。", said: "好，我看看。", route: "brain", told: ["brain"] },
+    { reply: "[FAST] 我在。", said: "我在。", route: "fast", told: ["fast"] },
+    { reply: "[FAST] 好。 [BRAIN]", said: "好。", route: "brain", told: ["fast", "brain"] },
+    { reply: "[SILENT] 他们在上课", said: "[SILENT]", heard: "", route: "silent", told: ["silent"] },
+    { reply: "", said: "", route: "none", told: ["none"] },
+  ];
+  for (const { reply, said, heard, route, told } of cases) {
+    const routes: Route[] = [];
+    const turn = await mindTurn({ onRoute: (given) => { routes.push(given); } }, [fauxAssistantMessage(reply)], "device");
+    expect(turn.said).toBe(said);
+    expect(routes).toEqual(told);
+    expect(turn.added.map((row) => row.payload)).toEqual([{ reply_to: 4, full: said, heard: heard ?? said, interrupted: false, mind: "mouth", route }]);
   }
 });
 
-test("the hand-off tool accepts optional notes up to 500 characters and refuses invalid calls without waking (k-handoff-1)", async () => {
-  const notes: (string | undefined)[] = [];
-  const tools = handOffTools((note) => { notes.push(note); });
-  expect(tools.offered().map((tool) => tool.name)).toEqual(["hand_to_brain"]);
-  const accepted: CallResult = { content: [{ type: "text", text: "accepted: your brain gets these words when this reply ends" }], isError: false, receipt: "accepted" };
-  expect(await tools.run(fauxToolCall("hand_to_brain", {}), 1)).toEqual(accepted);
-  expect(await tools.run(fauxToolCall("hand_to_brain", { note: "n".repeat(500) }), 2)).toEqual(accepted);
-  expect((await tools.run(fauxToolCall("hand_to_brain", { note: "n".repeat(501) }), 3)).isError).toBe(true);
-  expect((await tools.run(fauxToolCall("start_task", {}), 4)).isError).toBe(true);
-  expect(notes).toEqual([undefined, "n".repeat(500)]);
+test("a mouth that calls a tool it was not given runs nothing, and its next words are still marked (k-mouthroute-1)", async () => {
+  const routes: Route[] = [];
+  const turn = await mindTurn({ onRoute: (route) => { routes.push(route); } }, [
+    fauxAssistantMessage([fauxText("[BRAIN] "), fauxToolCall("start_task", { text: "x" })], { stopReason: "toolUse" }),
+    fauxAssistantMessage("[BRAIN] 好，我来。"),
+  ]);
+  expect(turn.forTurn).toBe(0);
+  expect(turn.offered).toEqual([undefined, undefined]);
+  expect(turn.said).toBe("好，我来。");
+  expect(routes).toEqual(["brain"]);
+  expect(turn.added[0]!.payload).toEqual({ reply_to: 4, full: "好，我来。", heard: "好，我来。", interrupted: false, mind: "mouth", route: "brain" });
 });
 
 test("a wake turn runs on the brain model with its tools and writes mind brain", async () => {
@@ -781,27 +752,8 @@ test("sessionKey is ASCII for any conversation name, stable, and differs by mind
 test("every request carries one session key per conversation and mind, and a brain round forbids no tool (k-cachewindow-1)", async () => {
   const brain = await mindTurn(undefined, [fauxAssistantMessage([fauxToolCall("lookup", {})], { stopReason: "toolUse" }), fauxAssistantMessage("ok")]);
   expect(brain.requested).toEqual([{ sessionId: sessionKey("telegram", "brain") }, { sessionId: sessionKey("telegram", "brain") }]);
-  const mouth = await mindTurn({ woken: false, handOff: () => undefined }, [fauxAssistantMessage("ok")]);
+  const mouth = await mindTurn({ onRoute: () => {} }, [fauxAssistantMessage("ok")]);
   expect(mouth.requested).toEqual([{ sessionId: sessionKey("telegram", "mouth") }]);
-});
-
-test("a hand_to_brain call while the tool is forbidden runs nothing and hands nothing off (k-cachewindow-1)", async () => {
-  // The brain already gets these words: the tool is declared with toolChoice "none", and a call the model makes anyway returns an error result.
-  const woken = await mindTurn({ woken: true }, [
-    fauxAssistantMessage([fauxToolCall("hand_to_brain", { note: "again" })], { stopReason: "toolUse" }),
-    fauxAssistantMessage("ok"),
-  ]);
-  expect(woken.requested.map((request) => request.toolChoice)).toEqual(["none", "none"]);
-  expect(woken.added[0]!.payload).toEqual({ reply_to: 4, full: "ok", heard: "ok", interrupted: false, mind: "mouth" });
-  // After an accepted hand-off, a second call is refused and the hand-off callback runs once.
-  const notes: (string | undefined)[] = [];
-  const twice = await mindTurn({ woken: false, handOff: (note) => { notes.push(note); } }, [
-    fauxAssistantMessage([fauxToolCall("hand_to_brain", { note: "first" })], { stopReason: "toolUse" }),
-    fauxAssistantMessage([fauxToolCall("hand_to_brain", { note: "second" })], { stopReason: "toolUse" }),
-    fauxAssistantMessage("ok"),
-  ]);
-  expect(notes).toEqual(["first"]);
-  expect(twice.added[0]!.payload).toMatchObject({ handed: true, note: "first" });
 });
 
 test("a telegram owner turn is a brain turn with its tools and enqueues no think row", async () => {
@@ -812,7 +764,7 @@ test("a telegram owner turn is a brain turn with its tools and enqueues no think
   expect(turn.offered).toEqual([["lookup"]]);
   expect(turn.prompts.some((prompt) => prompt.includes("[mind]"))).toBe(false);
   // The mouth's prompt on the same helper does carry it, so the check above can fail.
-  expect((await mindTurn({ woken: true }, [fauxAssistantMessage("嗯")])).prompts.some((prompt) => prompt.includes("[mind]"))).toBe(true);
+  expect((await mindTurn({ onRoute: () => {} }, [fauxAssistantMessage("嗯")])).prompts.some((prompt) => prompt.includes("[mind]"))).toBe(true);
 });
 
 test("the controller turn neither yields nor keeps a tool call that a mouth wrote as text (d-toolmarkup-1)", async () => {
@@ -861,11 +813,11 @@ test("the controller turn neither yields nor keeps a tool call that a mouth wrot
     seq: 4,
     text: "hi",
     signal: new AbortController().signal,
-    mouth: { woken: true },
+    mouth: { onRoute: () => {} },
   })) said += delta;
   expect(said).toBe("好的。");
   expect(added).toEqual([
-    { kind: "agent_said", conv: "telegram", payload: { reply_to: 4, full: "好的。", heard: "好的。", interrupted: false, mind: "mouth" } },
+    { kind: "agent_said", conv: "telegram", payload: { reply_to: 4, full: "好的。", heard: "好的。", interrupted: false, mind: "mouth", route: "none" } },
   ]);
   expect(stages).toEqual([{ conv: "telegram", seq: 4, mind: "mouth", round: 1, chars: 13 }]);
   rmSync(home, { recursive: true, force: true });

@@ -210,7 +210,7 @@ test("a think wake on voice answers only the question the owner's words met", as
   const t = await conversation("device", { mouth: true });
   try {
     await t.ask("q-1");
-    t.faux.setResponses([fauxAssistantMessage("one moment"), t.callAnswer(), fauxAssistantMessage("done")]);
+    t.faux.setResponses([fauxAssistantMessage("[BRAIN] one moment"), t.callAnswer(), fauxAssistantMessage("done")]);
     await t.say("Yes");
     await t.moveOn();
     await t.thinks[0]!();

@@ -6,7 +6,7 @@
 // Caller: `controller/judge.ts`. Tests pass a fake `fetch` and test key.
 
 import type { VoiceTone } from "../types";
-import { wav } from "../voice/stt-batch";
+import { wav } from "../voice/wav";
 
 export type JudgeLine = { who: "owner" | "agent"; text: string };
 export type JudgeInput = { text: string; lines: JudgeLine[]; signal: AbortSignal; audio?: Int16Array };

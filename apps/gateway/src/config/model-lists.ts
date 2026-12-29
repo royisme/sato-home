@@ -18,12 +18,19 @@ magpie codex/gpt-6.1-terra 500K 128K yes yes
 magpie group/deepseek-flash 1M 384K yes yes
 magpie minimax-cn/MiniMax-M3 1M 524.3K yes yes`;
 
-/** Fixed STT picks for streaming: ElevenLabs batches with `scribe_v3`, Google with `gemini-3.8-flash`. */
+/**
+ * The local voice services whose model is a key, not a model id (k-localname-1): the service's own
+ * `/v1/models` says which model it has loaded, so the config stores the service's name.
+ */
+export const LOCAL_PROVIDERS = ["cohere-local", "breeze-local"] as const;
+
+/** Fixed STT picks for streaming: ElevenLabs live, Google live transcription, and the local Cohere service. */
 export const STT_MODELS = [
   { provider: "elevenlabs", model: "scribe_v3_live" },
   { provider: "google", model: "gemini-3.5-transcribe-live" },
   // The local Cohere ASR service (`voice/stt-local-cohere.ts`); appended so [0] and [1] stay the defaults.
-  { provider: "cohere-local", model: "cohere-transcribe-2.0" },
+  // The model id is the service's own name, not the model it has loaded (k-localname-1).
+  { provider: "cohere-local", model: "cohere-local" },
 ] as const;
 
 /** One STT and one TTS provider+model, also used by the controller's pair switch. */
@@ -54,8 +61,9 @@ export const VOICE_PAIRS: VoicePair[] = [
   },
   {
     // Local Breeze TTS 2 (`voice/tts-local-breeze.ts`); a sentence it cannot start goes down the chain.
+    // The model id is the service's own name, not the model it has loaded (k-localname-1).
     stt: STT_MODELS[1],
-    tts: { provider: "breeze-local", model: "breeze-tts-2-q3-q4-offloadte" },
+    tts: { provider: "breeze-local", model: "breeze-local" },
   },
 ];
 

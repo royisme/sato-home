@@ -11,6 +11,7 @@ import type { SqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite";
 import type { Stage } from "../agent/memory";
 import { historyChars } from "../controller/context";
 import type { ContextUse } from "../controller/turn";
+import { shownChars, twoMinds } from "../coordinator/heard";
 import { createJournal, HISTORY_KINDS, readFloor, saidText, type Conv, type EventKind, type PendingLines } from "../coordinator/journal";
 import type { Notifier } from "../reach/notify";
 import type { Notification } from "../types";
@@ -74,9 +75,10 @@ export function idleInput(
 /**
  * The pending lines no history window of `budget` holds (k-idlefacts-1). A window is the rows from its
  * first one to the newest, within what the summary leaves of `budget` (`journal.history`), so a row
- * before the oldest start that fits is in no turn, whatever the window's anchor.
+ * before the oldest start that fits is in no turn, whatever the window's anchor. `marked`: the window counts
+ * its `[unheard]` lines (k-cutwork-1).
  */
-export async function outsideLines(database: SqliteDatabase, conv: Conv, budget: number): Promise<IdleFacts["outside"]> {
+export async function outsideLines(database: SqliteDatabase, conv: Conv, budget: number, marked = false): Promise<IdleFacts["outside"]> {
   const { summary, floor } = await readFloor(database, conv);
   const remaining = summary === undefined ? budget : budget - saidText(summary).length;
   const rows = await database.all<{ seq: number; kind: EventKind; payload: string }>(
@@ -88,7 +90,7 @@ export async function outsideLines(database: SqliteDatabase, conv: Conv, budget:
   let used = 0;
   let at = 0;
   for (; at < rows.length; at++) {
-    used += Math.max(1, saidText({ kind: rows[at]!.kind, payload: JSON.parse(rows[at]!.payload) as Record<string, unknown> }).length);
+    used += Math.max(1, shownChars({ kind: rows[at]!.kind, payload: JSON.parse(rows[at]!.payload) as Record<string, unknown> }, marked));
     if (used > remaining) break;
   }
   const out = rows.slice(at);
@@ -106,6 +108,8 @@ export type IdleJobDeps = {
   onStage: Stage;
   /** The controller's newest brain reading of a conversation (`controller.contextOf`); absent or undefined: the note leaves it out. */
   contextOf?(conv: Conv): ContextUse | undefined;
+  /** The live switch of voice's one mind, as the journal takes it (k-cutwork-1); absent: two minds. */
+  oneMind?(): boolean;
 };
 
 /**
@@ -143,7 +147,7 @@ export function idleJobOf(deps: IdleJobDeps): HostJob {
 
         const last = pending.last;
         const facts: IdleFacts = {
-          outside: await outsideLines(deps.database, conv, budget),
+          outside: await outsideLines(deps.database, conv, budget, twoMinds(conv, deps.oneMind?.())),
           use: deps.contextOf?.(conv),
           previous: await previousOf(conv),
         };

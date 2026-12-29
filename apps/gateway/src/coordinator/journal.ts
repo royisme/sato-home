@@ -10,6 +10,7 @@
 
 import type { SqliteDatabase, SqliteExecutor } from "@earendil-works/pi-durable/storage/sqlite";
 import type { TaskEvent } from "../executor/types";
+import { SAID_SQL, shownChars, twoMinds } from "./heard";
 import { type HistoryWindowView, inspectHistoryWindow } from "./history-view";
 
 /** The fixed conversations (design K3): the page's voice and text, the device, Telegram and the agent's own. */
@@ -181,18 +182,20 @@ const parsed = (row: StoredRow): JournalEvent => ({
 });
 
 /**
- * The said text of a row: the owner's `text`, the agent's `full` (or what the owner heard of a cut
- * spoken reply, design 6.1 part 3), a command's `fact` (k-cmd-1), a note's or a wake's `text`.
+ * The said text of a row: the owner's `text`, the agent's `full` (or what the owner heard of a spoken reply
+ * that was cut, design 6.1 part 3, or not spoken yet, k-cutwork-1), a command's `fact` (k-cmd-1), a note's or a wake's `text`.
  */
 export const saidText = (event: Pick<JournalEvent, "kind" | "payload">): string => {
   const { payload } = event;
-  const agent = payload.interrupted === true && typeof payload.heard === "string" ? payload.heard : payload.full;
+  const agent = (payload.interrupted === true || payload.unspoken === true) && typeof payload.heard === "string" ? payload.heard : payload.full;
   const value = event.kind === "agent_said" ? agent : event.kind === "command" ? payload.fact : payload.text;
   return typeof value === "string" ? value : "";
 };
 
 /** Leading prefix by which a model or host marks an intentionally silent voice reply. */
 export const SILENT_MARKER = "[SILENT]";
+/** The last sentence of a voice room's tag (`channels/voice/home-llm.ts`); the mouth's view leaves it out, because its marks say it (k-mouthroute-1). */
+export const SILENT_SENDS_NOTHING = `A reply that is empty or starts with ${SILENT_MARKER} sends nothing.`;
 export const isSilentReply = (text: string): boolean => text.trim() === "" || text.trimStart().startsWith(SILENT_MARKER);
 
 /** The bot that wrote an `agent_said` row (k-bot-1), as a field to spread: none for the butler's row or any other kind. */
@@ -244,7 +247,9 @@ export type Journal = ReturnType<typeof createJournal>;
 /** A re-anchored history window leaves one over this many parts of the room the summary leaves free for new lines (k-cachewindow-1). */
 export const HISTORY_STEPS = 4;
 
-export function createJournal(database: SqliteDatabase, now: () => number = () => Date.now()) {
+export function createJournal(database: SqliteDatabase, now: () => number = () => Date.now(), oneMind: () => boolean = () => false) {
+  /** The characters a row takes of its window, at least one; with two minds (`oneMind` is the live switch) a voice window counts its `[unheard]` lines (k-cutwork-1). */
+  const costOf = (conv: Conv, marked = twoMinds(conv, oneMind())) => (event: JournalEvent): number => Math.max(1, shownChars(event, marked));
   /**
    * The seq of each history window's first row, keyed by budget and conversation; a restart starts with none
    * (k-cachewindow-1). Each budget of a conversation keeps its own head, so a shorter window never moves a
@@ -272,8 +277,8 @@ export function createJournal(database: SqliteDatabase, now: () => number = () =
       }),
 
     /**
-     * What the owner heard of a cut spoken reply goes into its `agent_said` row. This is the one place
-     * the journal changes a row it wrote: the turn writes the row when its text ends, and the owner can
+     * What the owner heard of a cut spoken reply goes into its `agent_said` row. Beside `settleHeard` (`heard.ts`) this
+     * is the one place a written row is changed: the turn writes the row when its text ends, and the owner can
      * cut the speech after that (k-voicebusy-1). No row for `replyTo` yet: the text is kept for that
      * conversation's next `agent_said` row of that `reply_to` (d-issues-2).
      */
@@ -298,13 +303,14 @@ export function createJournal(database: SqliteDatabase, now: () => number = () =
      * turns share one prompt prefix that a provider can serve from its cache (k-cachewindow-1). Each budget
      * of a conversation keeps its own head, so a shorter window never moves a longer one's (k-histmind-1).
      */
-    async history(conv: Conv, budgetChars: number): Promise<JournalEvent[]> {
+    async history(conv: Conv, budgetChars: number, one: boolean = oneMind()): Promise<JournalEvent[]> {
       const key = `${budgetChars}:${conv}`;
       const { summary, floor } = await readFloor(database, conv);
       const remaining = summary === undefined ? budgetChars : budgetChars - saidText(summary).length;
       const lead = summary === undefined ? [] : [summary];
       if (remaining <= 0) return lead;
       const kindMarks = HISTORY_KINDS.map(() => "?").join(", ");
+      const cost = costOf(conv, twoMinds(conv, one)); // `one`: the mode of a voice wake, which outlives the live switch (k-cutwork-1).
       const anchor = anchors.get(key);
       if (anchor !== undefined && anchor > floor) {
         // A row is at least one character, so more than `remaining` rows never fit.
@@ -318,7 +324,7 @@ export function createJournal(database: SqliteDatabase, now: () => number = () =
           remaining + 1,
         );
         const events = fromAnchor.map(parsed);
-        if (events.reduce((sum, event) => sum + Math.max(1, saidText(event).length), 0) <= remaining) return [...lead, ...events];
+        if (events.reduce((sum, event) => sum + cost(event), 0) <= remaining) return [...lead, ...events];
       }
       const newest = (await database.all<StoredRow>(
         `SELECT * FROM ha_events
@@ -333,7 +339,7 @@ export function createJournal(database: SqliteDatabase, now: () => number = () =
         const kept: JournalEvent[] = [];
         let used = 0;
         for (const event of newest) {
-          used += Math.max(1, saidText(event).length);
+          used += cost(event);
           if (used > room) break;
           kept.push(event);
         }
@@ -348,7 +354,7 @@ export function createJournal(database: SqliteDatabase, now: () => number = () =
 
     /** What `history(conv, budgetChars)` would return now, with its facts; it never moves the head (k-history-view-1). */
     peekHistory: (conv: Conv, budgetChars: number): Promise<HistoryWindowView> =>
-      inspectHistoryWindow(database, conv, budgetChars, anchors.get(`${budgetChars}:${conv}`)),
+      inspectHistoryWindow(database, conv, budgetChars, anchors.get(`${budgetChars}:${conv}`), twoMinds(conv, oneMind())),
 
     /** Pending lines of `HISTORY_KINDS` above the conversation's floor (k-compact-1). */
     pending: (conv: Conv): Promise<PendingLines> => readPending(database, conv),
@@ -371,9 +377,7 @@ export function createJournal(database: SqliteDatabase, now: () => number = () =
      */
     async others(conv: Conv, n: number, cut: number): Promise<OtherLine[]> {
       if (n <= 0) return [];
-      const scope = `conv IS NOT NULL AND conv != ? AND kind IN (${OTHER_KINDS.map(() => "?").join(", ")})
-            AND COALESCE(CASE kind WHEN 'agent_said' THEN json_extract(payload, '$.full')
-              WHEN 'command' THEN json_extract(payload, '$.fact') ELSE json_extract(payload, '$.text') END, '') != ''`;
+      const scope = `conv IS NOT NULL AND conv != ? AND kind IN (${OTHER_KINDS.map(() => "?").join(", ")}) AND ${SAID_SQL} != ''`;
       const plain = await database.all<StoredRow>(
         `SELECT * FROM ha_events WHERE ${scope} AND conv NOT LIKE 'thread:%' ORDER BY seq DESC LIMIT ?`,
         conv,
@@ -417,11 +421,9 @@ export function createJournal(database: SqliteDatabase, now: () => number = () =
       const marks = kinds.map(() => "?").join(", ");
       const { before, after } = position;
       // The same emptiness filter `others` uses, so the `LIMIT` does not end on empty rows.
-      const nonEmpty = `COALESCE(CASE kind WHEN 'agent_said' THEN json_extract(payload, '$.full')
-        WHEN 'command' THEN json_extract(payload, '$.fact') ELSE json_extract(payload, '$.text') END, '') != ''`;
       const fetched = await database.all<StoredRow>(
         `SELECT * FROM ha_events
-          WHERE conv = ? AND kind IN (${marks}) AND ${nonEmpty}
+          WHERE conv = ? AND kind IN (${marks}) AND ${SAID_SQL} != ''
             ${after !== undefined ? "AND seq > ?" : before !== undefined ? "AND seq < ?" : ""}
           ORDER BY seq ${after !== undefined ? "ASC" : "DESC"} LIMIT ?`,
         ...(after !== undefined ? [conv, ...kinds, after, chars] : before !== undefined ? [conv, ...kinds, before, chars] : [conv, ...kinds, chars]),

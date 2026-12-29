@@ -15,7 +15,7 @@
 import type { ExecutorKind } from "../executor";
 import type { ControllerChoice } from "../config/model-lists";
 import { THINKING_LEVELS, WEB_SEARCH_ENGINES, type RoleConfig, type RoleName, type WebSearchEngine } from "../config/schema";
-import { STT_MODELS, type VoicePair } from "../config/model-lists";
+import { LOCAL_PROVIDERS, STT_MODELS, type VoicePair } from "../config/model-lists";
 import type { CatalogLayer, ProviderModels } from "../config/provider-models";
 
 /** `pending`: a request is in flight, so the switch lands at its end. */
@@ -34,6 +34,8 @@ export type ModelChoiceDeps = {
     current: string;
   };
   voice: { pairs: VoicePair[]; active: VoicePair; read?: () => VoicePair };
+  /** Whether ElevenLabs STT is available, from `hasElevenLabsKey` (k-localname-1). */
+  elevenLabsAvailable: boolean;
   /** The controller's helper roles (s-role-1): one `{ model, allowlist }` per configured role. */
   roles: Record<RoleName, RoleConfig>;
   /**
@@ -51,6 +53,8 @@ export type ModelChoiceDeps = {
   webSearch?: { read(): WebSearchSetting };
   /** Magpie's decision models and the live judge selection (k-judgepick-1). */
   judge?: { read(): string; models: { refresh(): Promise<void>; list(): string[] } };
+  /** The loaded model of each local voice service (k-localname-1), asked when a screen opens. */
+  localModels?: { refresh(): Promise<void>; name(provider: string): string | null | undefined };
   /** Provider discovery is read-only; only the owner's picker can admit a task or role model. */
   catalog?: ProviderModels;
   /** `saveConfig(patch)`: validated, atomic, persisted. */
@@ -93,6 +97,8 @@ export type ModelChoice = TaskModels & {
   voiceChoices(): VoicePair[];
   switchVoice(id: string): SwitchResult;
   sttChoices(): { provider: string; model: string }[];
+  /** Whether the STT order line includes the ElevenLabs steps (k-localname-1). */
+  elevenLabsAvailable(): boolean;
   switchStt(provider: string, model: string): SwitchResult;
   /** Switch the TTS provider and model to one listed in the TTS catalog or voice pairs. */
   switchTts(provider: string, model: string): SwitchResult;
@@ -113,6 +119,10 @@ export type ModelChoice = TaskModels & {
   judge(): string;
   judgeChoices(): string[];
   refreshJudgeChoices(): Promise<void>;
+  /** Refresh both local services' loaded model names (k-localname-1). */
+  refreshLocalModels(): Promise<void>;
+  /** The loaded model of a local service: null when it gave none, undefined when not local. */
+  localModel(provider: string): string | null | undefined;
   /** `"off"` is always a valid target: no judge call (k-jevoff-1). */
   switchJudge(model: string): SwitchResult;
   /** The live model of the agent's own turns; undefined when `self` follows the controller. */
@@ -209,6 +219,7 @@ export function createModelChoice(deps: ModelChoiceDeps): ModelChoice {
   return {
     voice: currentVoice,
     voiceChoices,
+    elevenLabsAvailable: () => deps.elevenLabsAvailable,
     switchVoice(id) {
       const next = voiceChoices().find((pair) => voicePairId(pair) === id);
       if (next === undefined) return "unknown";
@@ -264,6 +275,10 @@ export function createModelChoice(deps: ModelChoiceDeps): ModelChoice {
     judge: () => deps.judge?.read() ?? "off",
     judgeChoices: () => deps.judge?.models.list() ?? [],
     async refreshJudgeChoices() { await deps.judge?.models.refresh(); },
+    async refreshLocalModels() { await deps.localModels?.refresh(); },
+    localModel: (provider) => deps.localModels === undefined
+      ? ((LOCAL_PROVIDERS as readonly string[]).includes(provider) ? null : undefined)
+      : deps.localModels.name(provider),
     switchJudge(model) {
       const held = this.judge();
       if (model === held) return "same";

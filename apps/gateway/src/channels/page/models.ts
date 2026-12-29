@@ -46,6 +46,10 @@ export function modelsSnapshot(door: ModelsDoor) {
   const search = choice.webSearch();
   const google = choice.controllerChoices().filter((item) => item.provider === "google").map((item) => item.model);
   const reviewer = door.reviewer();
+  const loaded = (provider: string) => {
+    const name = choice.localModel(provider);
+    return name === undefined ? {} : { loaded: name };
+  };
   return {
     controller: { provider: controller.provider, model: controller.model, thinking: choice.thinking("controller"), options: unique([idOf(controller), ...choice.controllerChoices().map(idOf)]) },
     self: { model: strong === undefined ? null : idOf(strong), thinking: choice.thinking("self"), options: minds },
@@ -53,8 +57,8 @@ export function modelsSnapshot(door: ModelsDoor) {
     judge: { model: choice.judge(), options: unique(["off", choice.judge(), ...choice.judgeChoices()]) },
     task: { kind: choice.taskKind(), model: choice.task(), editable: choice.taskKind() === "pi", options: choice.taskKind() === "pi" ? unique([...choice.taskChoices(), ...listed("t")]) : [] },
     vision: { model: choice.roleModel("vision"), options: unique([choice.roleModel("vision"), ...choice.roleChoices("vision"), ...listed("vision")]) },
-    stt: { provider: voice.stt.provider, model: voice.stt.model, options: unique([idOf(voice.stt), ...choice.sttChoices().map(idOf)]) },
-    tts: { provider: voice.tts.provider, model: voice.tts.model, options: unique([idOf(voice.tts), ...choice.voiceChoices().map((pair) => idOf(pair.tts))]) },
+    stt: { provider: voice.stt.provider, model: voice.stt.model, ...loaded(voice.stt.provider), options: unique([idOf(voice.stt), ...choice.sttChoices().map(idOf)]) },
+    tts: { provider: voice.tts.provider, model: voice.tts.model, ...loaded(voice.tts.provider), options: unique([idOf(voice.tts), ...choice.voiceChoices().map((pair) => idOf(pair.tts))]) },
     webSearch: {
       engine: search.engine, model: search.model, defaultModel: door.defaultSearchModel, engines: [...WEB_SEARCH_ENGINES],
       configuredEngines: WEB_SEARCH_ENGINES.filter((engine) => ENGINE_KEYS[engine] !== undefined && door.hasKey(ENGINE_KEYS[engine]!)),
@@ -126,7 +130,7 @@ async function readBody(request: Request): Promise<Body | string> {
 export async function handleModelsRequest(request: Request, _url: URL, door: ModelsDoor | undefined): Promise<Response> {
   if (door === undefined) return refuse("models are not available", 404);
   if (request.method === "GET") {
-    const refresh = Promise.all([door.catalog?.refresh(), door.choice.refreshJudgeChoices()]).catch(() => undefined);
+    const refresh = Promise.all([door.catalog?.refresh(), door.choice.refreshJudgeChoices(), door.choice.refreshLocalModels()]).catch(() => undefined);
     let timer: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([refresh, new Promise((resolve) => { timer = setTimeout(resolve, REFRESH_WAIT_MS); })]);
     clearTimeout(timer);

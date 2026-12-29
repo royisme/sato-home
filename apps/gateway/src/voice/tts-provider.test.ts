@@ -120,6 +120,7 @@ test("the provider is read per reply: a /model switch between two replies change
     controller: { choices: [LITE], active: LITE },
     task: { kind: "pi", allowlist: [], current: "magpie/group/deepseek-flash" },
     voice: { pairs: VOICE_PAIRS, active: VOICE_PAIRS[0]! },
+    elevenLabsAvailable: true,
     minds: { read: () => ({ mouth: LITE, mouthEnabled: true }), known: () => true },
     roles: defaultConfig().roles,
     save: (patch) => saveConfig(patch),

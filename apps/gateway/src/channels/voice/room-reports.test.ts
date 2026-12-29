@@ -323,6 +323,44 @@ describe("bindReports per-room behavior (k-lkpage-1)", () => {
     ]);
   });
 
+  it("logs voice_sound for a reply with a seq and e2eLatency, and keeps journal.heard only for an interrupted one (k-voiceturn-1)", async () => {
+    // Purpose: prove the sound side is written for whole and interrupted replies alike, with interrupted set, and that say or missing latency writes no line.
+    const session = new EventEmitter();
+    const stages: Array<{ stage: string; fields?: Record<string, unknown> }> = [];
+    const heards: Array<{ conv: string; seq: number; text: string }> = [];
+    bindReports(session as unknown as ReportSession, makeRoom(), {
+      room: "device",
+      intake: { report: () => {} },
+      journal: { heard: async (conv, seq, text) => { heards.push({ conv, seq, text }); } },
+      onStage: (stage, fields) => stages.push({ stage, fields }),
+    });
+
+    session.emit("conversation_item_added", {
+      item: { type: "message", role: "assistant", interrupted: false, textContent: "whole", extra: { [REPLY_TO_EXTRA]: 31 }, metrics: { ttsNodeTtfb: 0.3, e2eLatency: 1.2 } },
+    });
+    session.emit("conversation_item_added", {
+      item: { type: "message", role: "assistant", interrupted: true, textContent: "cut", extra: { [REPLY_TO_EXTRA]: 32 }, metrics: { ttsNodeTtfb: 0.25, e2eLatency: 0.9 } },
+    });
+    // A say has no seq, a reply with no e2eLatency has no sound, and one with no ttsNodeTtfb leaves tts_ms out.
+    session.emit("conversation_item_added", {
+      item: { type: "message", role: "assistant", interrupted: false, textContent: "say", metrics: { ttsNodeTtfb: 0.1, e2eLatency: 0.5 } },
+    });
+    session.emit("conversation_item_added", {
+      item: { type: "message", role: "assistant", interrupted: false, textContent: "no latency", extra: { [REPLY_TO_EXTRA]: 33 } },
+    });
+    session.emit("conversation_item_added", {
+      item: { type: "message", role: "assistant", interrupted: false, textContent: "no ttfb", extra: { [REPLY_TO_EXTRA]: 34 }, metrics: { e2eLatency: 0.9 } },
+    });
+    await Promise.resolve();
+
+    expect(stages.filter((stage) => stage.stage === "voice_sound")).toEqual([
+      { stage: "voice_sound", fields: { room: "device", seq: 31, tts_ms: 300, sound_ms: 1200, interrupted: false } },
+      { stage: "voice_sound", fields: { room: "device", seq: 32, tts_ms: 250, sound_ms: 900, interrupted: true } },
+      { stage: "voice_sound", fields: { room: "device", seq: 34, sound_ms: 900, interrupted: false } },
+    ]);
+    expect(heards).toEqual([{ conv: "device", seq: 32, text: "cut" }]);
+  });
+
   it("sends resume, not on, when the speech the output paused comes back, in LiveKit's false-interruption order (k-boardstandby-1)", async () => {
     // Purpose: verify the marks of agent_activity.ts:2303-2306 (pause, then listening) and :6016-6017 (speaking, then resume): a resumed speech is `resume`, a new one `on`, and a cut, a finished segment or a pause with the mark off make the next speech `on`.
     const run = async (steps: (session: EventEmitter, reports: ReturnType<typeof bindReports>) => void) => {

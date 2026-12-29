@@ -162,7 +162,7 @@ export function createProviderModels(deps: {
       id: VOICE_PAIRS.find((pair) => pair.tts.provider === "elevenlabs")?.tts.model ?? "eleven_flash_v2_5",
     }] satisfies TtsModelInfo[],
     omnivoice: [{ provider: "omnivoice", id: "omnivoice" }] satisfies TtsModelInfo[],
-    breezeLocal: [{ provider: "breeze-local", id: "breeze-tts-2-q3-q4-offloadte" }] satisfies TtsModelInfo[],
+    breezeLocal: [{ provider: "breeze-local", id: "breeze-local" }] satisfies TtsModelInfo[],
   };
   const readCache = (name: string) => {
     try {

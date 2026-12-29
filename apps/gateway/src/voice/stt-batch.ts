@@ -3,15 +3,15 @@
 // runs. No socket or final wait: those belong to the live turn.
 // Caller: `voice/speech.ts`. Tests pass a pick reader, fake fetch and stage sink.
 
+import { config } from "../config";
 import type { VoicePair } from "../config/model-lists";
 import { redact, type SttCallbacks, type Transcript } from "./stt";
-import { transcribeElevenLabs } from "./stt-elevenlabs-live";
+import { hasElevenLabsKey, transcribeElevenLabs } from "./stt-elevenlabs-live";
 import { transcribeCohereLocal } from "./stt-local-cohere";
+import { wav } from "./wav";
 
-/** The newest Gemini model on the owner's key that answers this `generateContent` request (checked 2026-11-13, d-sttfirst-1). */
-const BATCH_GEMINI_MODEL = "gemini-3.8-flash";
-/** The key goes in a header, never the URL. */
-const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${BATCH_GEMINI_MODEL}:generateContent`;
+export { wav };
+
 /** Samples per millisecond of the 16 kHz PCM the decoder gives: `spokenMs` and `audio_ms` count by it. */
 const SAMPLES_PER_MS = 16;
 /** One request carries the whole note; the note itself is at most 120 s (`telegram-voice.ts`). */
@@ -22,27 +22,6 @@ const TRANSCRIBE_PROMPT =
 
 /** The parts the transcript is read from; any other shape is the empty transcript (D11). */
 type GeminiAnswer = { candidates?: { content?: { parts?: { text?: string }[] } }[] };
-
-/** A RIFF/WAVE file of the samples: PCM format 1, 1 channel, 16000 Hz, 16 bits, little-endian. */
-export function wav(pcm: Int16Array): Uint8Array {
-  const dataBytes = pcm.length * 2;
-  const bytes = new Uint8Array(44 + dataBytes);
-  const view = new DataView(bytes.buffer);
-  bytes.set(Buffer.from("RIFF"), 0);
-  view.setUint32(4, 36 + dataBytes, true); // every byte after this field
-  bytes.set(Buffer.from("WAVEfmt "), 8); // the two chunk tags that follow it
-  view.setUint32(16, 16, true); // the format chunk, 16 bytes: PCM, one channel, 16 kHz,
-  view.setUint16(20, 1, true); // 32000 bytes a second, 2 bytes a frame, 16 bits
-  view.setUint16(22, 1, true);
-  view.setUint32(24, 16_000, true);
-  view.setUint32(28, 16_000 * 2, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
-  bytes.set(Buffer.from("data"), 36);
-  view.setUint32(40, dataBytes, true);
-  for (let i = 0; i < pcm.length; i++) view.setInt16(44 + i * 2, pcm[i], true);
-  return bytes;
-}
 
 /** The kept frames as one buffer, in the order they were spoken. */
 export const joinFrames = (frames: Int16Array[]): Int16Array => {
@@ -61,9 +40,11 @@ export async function transcribeGemini(
   apiKey: string,
   signal: AbortSignal,
   fetchImpl: typeof fetch = fetch,
+  model: string = config.providers.sttBatchModel,
 ): Promise<string> {
   const data = Buffer.from(wav(pcm)).toString("base64"); // 120 s is 5.1 MB, under the 20 MB cap
-  const response = await fetchImpl(GEMINI_URL, {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+  const response = await fetchImpl(url, {
     method: "POST",
     headers: { "x-goog-api-key": apiKey, "content-type": "application/json" },
     body: JSON.stringify({
@@ -139,7 +120,7 @@ export function batchStt(options: {
       }
     }
     // No key or an empty one: Gemini is asked alone, as before the order changed (d-sttfirst-1).
-    if (elevenLabsKey === undefined || elevenLabsKey === "") return askGemini();
+    if (!hasElevenLabsKey(elevenLabsKey)) return askGemini();
     const askElevenLabs = (): Promise<Transcript> =>
       ask("elevenlabs", elevenLabsKey, (signal) => transcribeElevenLabs(pcm, elevenLabsKey, signal, request));
     try {

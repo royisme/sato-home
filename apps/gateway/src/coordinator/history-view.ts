@@ -9,6 +9,7 @@
 import { createHash } from "node:crypto";
 import type { SqliteDatabase, SqliteExecutor } from "@earendil-works/pi-durable/storage/sqlite";
 import { SUMMARY_CHARS } from "./compact";
+import { shownChars } from "./heard";
 import { append, type Conv, HISTORY_KINDS, HISTORY_STEPS, type JournalEvent, readFloor, saidText } from "./journal";
 
 /** What `history(conv, budgetChars)` would return now, with the facts around it; reading it moves nothing. */
@@ -33,19 +34,20 @@ type StoredRow = Omit<JournalEvent, "payload"> & { payload: string };
 
 const parsed = (row: StoredRow): JournalEvent => ({ ...row, payload: JSON.parse(row.payload) as Record<string, unknown> });
 const kindMarks = (): string => HISTORY_KINDS.map(() => "?").join(", ");
-/** A row takes at least one character of the budget, as `history` counts it. */
-const cost = (events: JournalEvent[]): number => events.reduce((sum, event) => sum + Math.max(1, saidText(event).length), 0);
-
 /**
  * The window `journal.history` computes for `(conv, budgetChars)` with head `anchor`, and whether that
- * call would move the head. It never writes and never changes any head.
+ * call would move the head. It never writes and never changes any head. `marked`: the window counts its
+ * `[unheard]` lines (k-cutwork-1).
  */
 export async function inspectHistoryWindow(
   executor: SqliteExecutor,
   conv: Conv,
   budgetChars: number,
   anchor?: number,
+  marked = false,
 ): Promise<HistoryWindowView> {
+  /** A row takes at least one character of the budget, as `history` counts it. */
+  const cost = (event: JournalEvent): number => Math.max(1, shownChars(event, marked));
   const { reset, summary, through, floor } = await readFloor(executor, conv);
   const remaining = summary === undefined ? budgetChars : budgetChars - saidText(summary).length;
   const view = (verbatim: JournalEvent[], wouldReanchor: boolean): HistoryWindowView => ({
@@ -58,7 +60,7 @@ export async function inspectHistoryWindow(
     events: [...(summary === undefined ? [] : [summary]), ...verbatim],
     verbatim,
     ...(verbatim.length === 0 ? {} : { oldestVisibleVerbatimSeq: verbatim[0]!.seq, newestVisibleVerbatimSeq: verbatim.at(-1)!.seq }),
-    verbatimChars: verbatim.reduce((sum, event) => sum + saidText(event).length, 0),
+    verbatimChars: verbatim.reduce((sum, event) => sum + shownChars(event, marked), 0),
     remainingBudget: Math.max(0, remaining),
   });
   // `history` returns the summary alone here and leaves the head as it is.
@@ -71,7 +73,7 @@ export async function inspectHistoryWindow(
       anchor,
       remaining + 1,
     )).map(parsed);
-    if (cost(fromAnchor) <= remaining) return view(fromAnchor, false);
+    if (fromAnchor.reduce((sum, event) => sum + cost(event), 0) <= remaining) return view(fromAnchor, false);
   }
   const newest = (await executor.all<StoredRow>(
     `SELECT * FROM ha_events WHERE conv = ? AND kind IN (${kindMarks()}) AND seq > ? ORDER BY seq DESC LIMIT ?`,
@@ -84,7 +86,7 @@ export async function inspectHistoryWindow(
     const kept: JournalEvent[] = [];
     let used = 0;
     for (const event of newest) {
-      used += Math.max(1, saidText(event).length);
+      used += cost(event);
       if (used > room) break;
       kept.push(event);
     }

@@ -13,6 +13,7 @@ import type { Notification, StartedVia } from "../types";
 import { createDelivery, DELIVERY_TIERS, type DeliveryPort } from "./delivery";
 import { createRoutines } from "../reach/routines";
 import type { Threads } from "./threads";
+import { twoMinds, unspokenYet } from "./heard";
 import { createIntake } from "./intake";
 import { createJournal, type Conv } from "./journal";
 import { createSentLog, sentTasks, telegramDeliveryPort } from "../channels/telegram/telegram-sent";
@@ -42,7 +43,7 @@ async function setup(options: { at?: number; path?: string; ports?: Partial<Reco
   const db = await openDb(options.path ?? ":memory:");
   let at = options.at ?? DAY;
   const notifier = createNotifier({ database: db.database, quiet: QUIET, now: () => at });
-  const journal = createJournal(db.database, () => at);
+  const journal = createJournal(db.database, () => at, options.oneMind);
   const inputs: TurnInput[] = [];
   const sent: string[] = [];
   const stages: string[] = [];
@@ -86,12 +87,13 @@ async function setup(options: { at?: number; path?: string; ports?: Partial<Reco
         }
       } else yield full;
       if (input.signal.aborted) return;
-      await journal.add({ kind: "agent_said", conv: input.conv, payload: { reply_to: input.seq, full: full.replace("|", ""), heard: full.replace("|", ""), interrupted: false, ...(isWake ? { mind: "brain" } : {}) } });
+      const said = full.replaceAll("|", "");
+      await journal.add({ kind: "agent_said", conv: input.conv, payload: { reply_to: input.seq, full: said, heard: said, interrupted: false, ...(isWake ? { mind: "brain", ...(twoMinds(input.conv, input.oneMind) ? unspokenYet(said) : {}) } : {}) } });
     },
     onStage: (stage) => stages.push(stage),
   });
   const delivery = createDelivery({
-    database: db.database, notifier, journal, wake: intake.wake, oneMind: options.oneMind, threads: options.threads,
+    database: db.database, notifier, journal, wake: intake.wake, threads: options.threads,
     ports: {
       telegram: { send: async (text) => {
         if (sendFails) return { ok: false, reason: "scripted transport failure" };
@@ -669,16 +671,16 @@ test("selfVia names the oldest row of the self turn in flight, and is wake when 
   }
 });
 
-test("a wake whose first speech the owner cuts sends no later segment and is told once with the outcome cut (k-voicebusy-1)", async () => {
-  // Purpose: a cut event is told and never spoken on (section 2a, "Results").
+test.each([undefined, () => true])("a wake whose first speech the owner cuts is told once with the outcome cut, and with one mind sends no later segment (k-voicebusy-1, k-cutwork-1, oneMind %s)", async (oneMind) => {
+  // Purpose: a cut event is told and never told again (section 2a, "Results"); with two minds the cut ends only the segment it falls on.
   const spoken: string[] = [];
-  const s = await setup({ ports: { device: { send: async (text) => { spoken.push(text); return { ok: true, cut: true }; } } } });
+  const s = await setup({ oneMind, ports: { device: { send: async (text) => { spoken.push(text); return { ok: true, cut: true }; } } } });
   await s.journal.add({ kind: "agent_said", conv: "device", payload: { reply_to: 0, full: "The agent spoke here", heard: "The agent spoke here", interrupted: false } }); // Speech inside the window keeps the owner at the board (k-present-1).
   const row = await s.row("cut", { conv: "device" });
   s.reply("First segment.| Second segment.");
   await s.delivery.take();
   expect(s.inputs.map((input) => input.conv)).toEqual(["device"]);
-  expect(spoken).toEqual(["First segment."]);
+  expect(spoken).toEqual(oneMind === undefined ? ["First segment.", "Second segment."] : ["First segment."]);
   expect(s.sent).toEqual([]);
   expect((await s.notifier.get(row.id))!.status).toBe("acknowledged");
   expect((await s.deliveries()).map((event) => [event.conv, JSON.parse(event.payload)])).toEqual([["device", { row: row.id, outcome: "cut", wake: s.inputs[0]!.seq, spoke: s.inputs[0]!.seq, spoke_at: DAY }]]);
@@ -1216,9 +1218,10 @@ test("a think row enqueued with a tone carries toneLine right after heard words 
   expect(s.inputs[1]!.text).not.toContain("[tone]");
 });
 
-test("a think row renders the hand-off note from a retry's words or a silent cut into the brain's event (k-handoff-1)", async () => {
+test("a think row carries the mouth's words, or that it said nothing, and no note of an old row (k-handoff-1, k-mouthroute-1)", async () => {
   for (const mouth of [{ text: "reply", interrupted: false }, { text: "", interrupted: true }, { text: "[SILENT]", interrupted: true }]) {
     const s = await setup({ ports: { device: devicePort() } });
+    // A row from before the marks still holds a note.
     const note = "check the current state";
     const owner = await s.journal.add({ kind: "owner_said", conv: "device", payload: { text: "owner words" } });
     await s.journal.add({ kind: "agent_said", conv: "device", payload: {
@@ -1228,8 +1231,7 @@ test("a think row renders the hand-off note from a retry's words or a silent cut
     await s.delivery.take();
     expect(s.inputs.map((turn) => [turn.conv, turn.mouth])).toEqual([["device", undefined]]);
     const body = s.inputs[0]!.text;
-    expect(body).toContain(`Your mouth handed these words to you with this note:\n${note}`);
-    expect(body.split(note)).toHaveLength(2);
+    expect(body).not.toContain(note);
     if (mouth.interrupted) expect(body).toContain("Your mouth said nothing.");
     else expect(body).toContain("in these words:\nreply");
     expect((await s.notifier.get(`think-${owner}`))!.status).toBe("acknowledged");
@@ -1248,43 +1250,45 @@ test("oneMind device wake text omits BRAIN_LINE and the default still includes i
   }
 });
 
-test.each([undefined, () => true])("a cut segment aborts the brain turn, stops later rounds and records heard text with outcome cut (oneMind %s)", async (oneMind) => {
-  // Purpose (k-mind-1 item d): the owner's next words may find no tail, so the cut itself stops the brain and records what was heard.
+/** A device wake of three segments whose second the owner cuts after `heard`, while the brain works on its third. */
+const cutSecond = async (oneMind: (() => boolean) | undefined, heard?: string) => {
   const spoken: string[] = [];
-  const s = await setup({ oneMind, ports: { device: { send: async (text) => { spoken.push(text); return spoken.length === 2 ? { ok: true, cut: true } : { ok: true }; } } } });
+  const s = await setup({ oneMind, ports: { device: { send: async (text) => { spoken.push(text); return spoken.length === 2 ? { ok: true, cut: true, heard } : { ok: true }; } } } });
   await s.journal.add({ kind: "agent_said", conv: "device", payload: { reply_to: 0, full: "The agent spoke here", heard: "The agent spoke here", interrupted: false } }); // Speech inside the window keeps the owner at the board (k-present-1).
   const row = await s.row("cut", { conv: "device" });
   s.reply("First. |Second. |Third.");
   const last = gate();
   s.wakeTailGate(last.opened);
   const taking = s.delivery.take();
-  // The second segment's cut aborts the turn while its model would still run a later round.
-  await until(() => s.inputs[0]?.signal.aborted === true);
+  await until(() => spoken.length === 2);
+  if (oneMind !== undefined) await until(() => s.inputs[0]!.signal.aborted);
   last.open();
   await taking;
-  expect(spoken).toEqual(["First.", "Second."]);
-  const said = await s.db.database.all<{ payload: string }>("SELECT payload FROM ha_events WHERE kind = 'agent_said' AND conv = 'device' AND json_extract(payload, '$.reply_to') > 0");
-  expect(said.map((entry) => JSON.parse(entry.payload))).toEqual([{ reply_to: s.inputs[0]!.seq, full: "First. Second. ", heard: "First.", interrupted: true, mind: "brain" }]);
+  expect(s.inputs[0]!.signal.aborted).toBe(oneMind !== undefined);
   expect((await s.deliveries()).map((entry) => [JSON.parse(entry.payload).row, JSON.parse(entry.payload).outcome])).toEqual([[row.id, "cut"]]);
+  const said = await s.db.database.all<{ payload: string }>("SELECT payload FROM ha_events WHERE kind = 'agent_said' AND conv = 'device' AND json_extract(payload, '$.reply_to') > 0");
+  return { spoken, seq: s.inputs[0]!.seq, said: said.map((entry) => JSON.parse(entry.payload)) };
+};
+
+test("with one mind a cut segment aborts the brain turn, stops later rounds and records heard text with outcome cut (k-mind-1 item d)", async () => {
+  // Purpose: the owner's next words may find no tail, so the cut itself stops the brain and records what was heard.
+  const { spoken, seq, said } = await cutSecond(() => true);
+  expect(spoken).toEqual(["First.", "Second."]);
+  expect(said).toEqual([{ reply_to: seq, full: "First. Second. ", heard: "First.", interrupted: true, mind: "brain" }]);
+});
+
+test("with two minds a cut segment leaves the brain at work, its later round is spoken, and the row holds what was heard with outcome cut (k-cutwork-1)", async () => {
+  // Purpose: the owner's words end the speech they fall on and not the work behind it, so no answer is lost by a cut.
+  const { spoken, seq, said } = await cutSecond(undefined);
+  expect(spoken).toEqual(["First.", "Second.", "Third."]);
+  expect(said).toEqual([{ reply_to: seq, full: "First. Second. Third.", heard: "First. Third.", interrupted: true, mind: "brain" }]);
 });
 
 test("a cut segment's row adds the part the port reports the owner heard (d-heardpart-1)", async () => {
   // Purpose: the played seconds of a cut segment are recorded, so the brain's own row of its answer is
   // not a line nobody heard and both minds do not tell the same content again.
-  const spoken: string[] = [];
-  const s = await setup({ ports: { device: { send: async (text) => { spoken.push(text); return spoken.length === 2 ? { ok: true, cut: true, heard: "Second." } : { ok: true }; } } } });
-  await s.journal.add({ kind: "agent_said", conv: "device", payload: { reply_to: 0, full: "The agent spoke here", heard: "The agent spoke here", interrupted: false } }); // Speech inside the window keeps the owner at the board (k-present-1).
-  await s.row("heard", { conv: "device" });
-  s.reply("First. |Second. |Third.");
-  const last = gate();
-  s.wakeTailGate(last.opened);
-  const taking = s.delivery.take();
-  await until(() => s.inputs[0]?.signal.aborted === true);
-  last.open();
-  await taking;
-  expect(spoken).toEqual(["First.", "Second."]);
-  const said = await s.db.database.all<{ payload: string }>("SELECT payload FROM ha_events WHERE kind = 'agent_said' AND conv = 'device' AND json_extract(payload, '$.reply_to') > 0");
-  expect(said.map((entry) => JSON.parse(entry.payload))).toEqual([{ reply_to: s.inputs[0]!.seq, full: "First. Second. ", heard: "First. Second.", interrupted: true, mind: "brain" }]);
+  expect((await cutSecond(() => true, "Second.")).said).toMatchObject([{ full: "First. Second. ", heard: "First. Second.", interrupted: true }]);
+  expect((await cutSecond(undefined, "Sec")).said).toMatchObject([{ full: "First. Second. Third.", heard: "First. Sec Third.", interrupted: true }]);
 });
 
 test("a task started in a thread ends as a wake turn of that thread; with no port nothing is sent and its agent_said row is kept (k-thread-1)", async () => {
@@ -1373,7 +1377,7 @@ test("a note spoken on device and cut by the owner records what was heard and th
 });
 
 test.each([undefined, () => true])("a cut note on device ends the wake: the task in its batch stays pending and the next take tells it (d-notesay-1, oneMind %s)", async (oneMind) => {
-  // Purpose: the cut stops the wake's one controller, so a second pass would start stopped and mark as told a row the owner never heard.
+  // Purpose: the owner spoke over the wake, so it ends there: a second pass would mark as told a row the owner never heard.
   const spoken: string[] = [];
   const s = await setup({ oneMind, ports: { device: { send: async (text) => { spoken.push(text); return spoken.length === 1 ? { ok: true, cut: true } : { ok: true }; } } } });
   await s.journal.add({ kind: "agent_said", conv: "device", payload: { reply_to: 0, full: "The agent spoke here", heard: "The agent spoke here", interrupted: false } }); // Speech inside the window keeps the owner at the board (k-present-1).
@@ -1551,14 +1555,14 @@ test("a stale note's turn that answers [SILENT] sends nothing and its row ends s
 });
 
 test("a think row moved to telegram still resolves the originating mouth reply and owner_said timestamp, ignoring interfering brain rows and unverified sources (A2)", async () => {
-  // Purpose: prove readThinkFacts resolves the newest originating mouth row and owner_said timestamp across normal, multi-mouth, cut, silent+note, missing mouth, orphan/null-conv owner, and non-decimal taskId cases, and stays identical before/after a real left move.
+  // Purpose: prove readThinkFacts resolves the newest originating mouth row and owner_said timestamp across normal, multi-mouth, cut, silent, missing mouth, orphan/null-conv owner, and non-decimal taskId cases, and stays identical before/after a real left move.
   const s = await setup({ ports: { device: devicePort() } });
 
   // 1. Two mouth rows + interfering brain row across a minute boundary: newest mouth wins, brain ignored.
   s.clock(Date.parse("2026-11-13T14:05:50Z"));
   const ownerNormal = await s.journal.add({ kind: "owner_said", conv: "device", payload: { text: "去掉吧。" } });
   await s.journal.add({ kind: "agent_said", conv: "device", payload: { reply_to: ownerNormal, full: "旧的嘴巴回复", heard: "旧的嘴巴回复", interrupted: false, mind: "mouth" } });
-  await s.journal.add({ kind: "agent_said", conv: "device", payload: { reply_to: ownerNormal, full: "我现在无法操作墨水屏", heard: "我现在无法操作墨水屏", interrupted: false, mind: "mouth", handed: true, note: "remove item 3" } });
+  await s.journal.add({ kind: "agent_said", conv: "device", payload: { reply_to: ownerNormal, full: "我现在无法操作墨水屏", heard: "我现在无法操作墨水屏", interrupted: false, mind: "mouth", route: "brain" } });
   await s.journal.add({ kind: "agent_said", conv: "device", payload: { reply_to: ownerNormal, full: "interfering brain row", heard: "interfering brain row", interrupted: false, mind: "brain" } });
   s.clock(Date.parse("2026-11-13T14:06:05Z"));
   await s.notifier.enqueue({ id: `think-${ownerNormal}`, taskId: `think:${ownerNormal}`, revision: 0, kind: "think", priority: 2, conv: "device", text: "去掉吧。" });
@@ -1570,8 +1574,6 @@ test("a think row moved to telegram still resolves the originating mouth reply a
     "去掉吧。",
     "Your mouth answered at once, before your brain thought, in these words:",
     "我现在无法操作墨水屏",
-    "Your mouth handed these words to you with this note:",
-    "remove item 3",
   ].join("\n");
   expect(s.inputs[0]!.text).toContain(expectedBlock);
   expect(s.inputs[1]!.text).toContain(expectedBlock);
@@ -1587,12 +1589,12 @@ test("a think row moved to telegram still resolves the originating mouth reply a
   expect(s.inputs[2]!.text).toContain("Your mouth's answer was cut by the owner after these words:\n听到的部分");
   expect(s.inputs[2]!.text).not.toContain("全部内容");
 
-  // 3. Silent mouth with hand-off note keeps the note when moved to telegram.
-  const ownerNote = await s.journal.add({ kind: "owner_said", conv: "device", payload: { text: "带笔记的" } });
-  await s.journal.add({ kind: "agent_said", conv: "device", payload: { reply_to: ownerNote, full: "[SILENT]", heard: "[SILENT]", interrupted: false, mind: "mouth", handed: true, note: "check e-ink" } });
-  await s.notifier.enqueue({ id: `think-${ownerNote}`, taskId: `think:${ownerNote}`, revision: 0, kind: "think", priority: 2, conv: "telegram", text: "带笔记的" });
+  // 3. A silent mouth said nothing, also when moved to telegram.
+  const ownerSilent = await s.journal.add({ kind: "owner_said", conv: "device", payload: { text: "没说话的" } });
+  await s.journal.add({ kind: "agent_said", conv: "device", payload: { reply_to: ownerSilent, full: "[SILENT]", heard: "[SILENT]", interrupted: false, mind: "mouth", route: "silent" } });
+  await s.notifier.enqueue({ id: `think-${ownerSilent}`, taskId: `think:${ownerSilent}`, revision: 0, kind: "think", priority: 2, conv: "telegram", text: "没说话的" });
   await s.delivery.take();
-  expect(s.inputs[3]!.text).toContain("Your mouth said nothing.\nYour mouth handed these words to you with this note:\ncheck e-ink");
+  expect(s.inputs[3]!.text).toContain("Your mouth said nothing.");
 
   // 4. Missing mouth never falls back to a brain row.
   const ownerNoMouth = await s.journal.add({ kind: "owner_said", conv: "device", payload: { text: "无嘴巴" } });

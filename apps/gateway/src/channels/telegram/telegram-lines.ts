@@ -189,6 +189,7 @@ const modelCatalogLines = (lang: Lang) => ({
   followsController: t(lang, "telegram.model.followsController"),
   off: t(lang, "telegram.model.off"),
   noneYet: t(lang, "telegram.model.noneYet"),
+  localNoName: t(lang, "telegram.model.localNoName"),
 });
 
 /** The `/model` picker: the hermes screen and what a tap answers. */

@@ -25,6 +25,7 @@ function setup(model = "typesafe/jev-1.14") {
     controller: { choices: [LITE], active: LITE },
     task: { kind: "pi", current: "magpie/task/model", allowlist: ["magpie/task/model"] },
     voice: { pairs: [PAIR], active: PAIR },
+    elevenLabsAvailable: true,
     roles: defaultConfig().roles,
     minds: { read: () => ({ mouth: LITE, mouthEnabled: true }), known: () => true },
     judge: {

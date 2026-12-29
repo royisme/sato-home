@@ -24,10 +24,10 @@
 // conversation (`voice-join.ts`, k-voicejoin-1) runs the owner turns: words after a tool call has
 // begun join the running turn, and `cut` (the channel's barge-in) then stops only the speech.
 //
-// The judge (k-jev-1) stands in front of the brain on voice: before the mouth's first attempt it says
-// whether the brain also gets the message. A "no" gives the mouth `woken: false` and its hand-off
-// callback (k-handoff-1); either can wake the brain for the one think row at the reply's end.
-// A cut during the judge's wait ends the attempt with no text and wakes nobody.
+// The mouth marks each reply (`controller/mouth-route.ts`, k-mouthroute-1): `[BRAIN]` wakes the brain for the one
+// think row at the reply's end, also when the reply is cut after the mark, and so does a mouth that failed its last
+// attempt. The judge (k-jev-1), before the mouth's first attempt, can wake it too, never keep it asleep; a cut during
+// its wait ends the attempt with no text and wakes nobody. Each mouth attempt is told what the brain works on.
 //
 // The members a page message names (k-bot-1, in a thread only) answer one turn each, in the order
 // picked, inside the message's one tail; a cut or a failed turn ends the sequence, and with no name,
@@ -39,14 +39,17 @@
 // is given through `wakeThrough` once it exists, not at construction. A test passes a scripted
 // `talk`, calls `wakeThrough` with a scripted wake delivery, and passes `think`, the clock and timers.
 
-import { isThread, type Conv, type OwnConv } from "./journal";
+import { unspokenYet } from "./heard";
+import { isSilentReply, isThread, type Conv, type OwnConv } from "./journal";
 import { decide, type ConvState, type Medium } from "./busy";
 import type { VoiceTone } from "../types";
 import { recordOwnerWords } from "../executor/owner-words";
 import { createVoiceJoin } from "./voice-join";
 import { isTerminalOverflow } from "../controller/context-overflow";
+import type { Route } from "../controller/mouth-route";
+import type { BrainState } from "../controller/mouth-view";
 import { answerers } from "./picked-members";
-import { createAskedQuestions, thinkRowId } from "./asked-questions";
+import { createAskedQuestions, MAX_CACHED_ROWS, newestThinkSeq, thinkRowId } from "./asked-questions";
 import type { IntakeDeps, JudgeDecision, OwnerOptions, WakeDelivery, WakeHold, WakeSlot, WakeTalk } from "./intake-types";
 
 export type { IntakeDeps, JudgeDecision, OwnerOptions, WakeDelivery, WakeHold, WakeSlot, WakeTalk };
@@ -64,6 +67,9 @@ const ATTEMPTS = 2;
 export const QUIET_TAIL_MS = 1500;
 
 export type Intake = ReturnType<typeof createIntake>;
+
+/** What wakes the brain for one owner message on voice: the judge, the mouth's mark or a failed mouth; once woken it stays so (k-mouthroute-1). */
+type Waking = { woken: boolean; route?: Route; tone?: VoiceTone };
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
@@ -86,13 +92,32 @@ export function createIntake(deps: IntakeDeps) {
   const now = deps.now ?? Date.now;
   /** Given once by `wakeThrough`; before it, a wake throws and an owner turn's end calls nothing. */
   let delivery: WakeDelivery | undefined;
-  /** Voice only: the running brain turn, since when, and its controller (k-mind-1). */
-  const thinking = new Map<Conv, { since: number; controller: AbortController }>();
-  /** Voice only: the brain segment that waits for the slot; one brain turn runs per conversation. */
-  const slotWaiter = new Map<Conv, () => void>();
+  /** Voice only: the running brain turn: its controller (k-mind-1), its rows, since when its model works (unset until then), the owner's words it works on, whether its text has ended (`finished`, k-mouthroute-1) and its last words were spoken or cut too (`over`, k-cutwork-1). */
+  const thinking = new Map<Conv, { controller: AbortController; rows: Set<string>; since?: number; words: string[]; phase: "works" | "finished" | "over" }>();
+  /** The owner's words by think row, from `deps.think` until the row's turn ends; the bound is for a row whose turn never runs. */
+  const thinkWords = new Map<string, string>();
+  /** Voice only: the brain segment that waits for the slot, and the newest owner message its turn answers; one brain turn runs per conversation. */
+  const slotWaiter = new Map<Conv, { asked: number | undefined; take(): void; withdraw(): void }>();
   /** Voice only: a mouth reply whose speech the channel has not yet reported over (k-mind-1 item g). */
   const mouthPending = new Set<Conv>();
   const questions = createAskedQuestions(deps.openQuestions, deps.onStage);
+  const forgetRows = (ids: string[]): void => {
+    questions.forget(ids);
+    for (const id of ids) thinkWords.delete(id);
+  };
+  const wordsOf = (ids: Iterable<string>): string[] => [...ids].flatMap((id) => thinkWords.get(id) ?? []);
+  /**
+   * What a mouth is told of its brain; undefined when there is nothing to tell. A turn that is stopped or `over` answers
+   * nothing more, so only the waiting words are told. `delivery.take()` gives a running turn's own rows again until they are
+   * told, and `waiting` keeps them, because a turn that fails runs again from there; they do not wait for the next turn.
+   */
+  const brainState = (conv: Conv): BrainState | undefined => {
+    const turn = thinking.get(conv);
+    const queued = wordsOf([...(waiting.get(conv) ?? [])].filter((id) => turn?.rows.has(id) !== true));
+    const live = turn?.controller.signal.aborted === false && turn.phase !== "over" ? turn : undefined;
+    if (live?.since !== undefined) return { since: live.since, words: live.words, finished: live.phase === "finished", queued };
+    return queued.length === 0 ? undefined : { words: [], finished: false, queued };
+  };
   /** Voice with one mind: the owner turns' pumps (k-voicejoin-1). */
   const voiceJoin = createVoiceJoin({
     journal: deps.journal, talk: deps.talk, running, stopping: () => stopping,
@@ -116,46 +141,55 @@ export function createIntake(deps: IntakeDeps) {
   const wakeTalk = (conv: Conv, rowIds: string[], controller: AbortController): WakeTalk => async function* (seq, text, onSegmentEnd) {
     let said = "";
     const asked = questions.wake(rowIds);
+    const turn = thinking.get(conv);
+    // Two minds: the brain turn that `drainBrain` started. One whose rows were all told already never comes here, so it never counts as working.
+    const mine = turn?.controller === controller;
+    if (mine) turn.since = now();
     try {
-      for await (const delta of deps.talk({ conv, seq, text, onSegmentEnd, signal: controller.signal, ...(asked === undefined ? {} : { asked }) })) {
+      for await (const delta of deps.talk({ conv, seq, text, onSegmentEnd, signal: controller.signal, ...(mediumOf(conv) === "voice" ? { oneMind: !mine } : {}), ...(asked === undefined ? {} : { asked }) })) {
         said += delta;
         yield delta;
       }
+      if (mine && !controller.signal.aborted && !isSilentReply(said)) turn.phase = "finished";
     } finally {
       if (controller.signal.aborted && !stopping) {
-        await deps.journal.add({ kind: "agent_said", conv, payload: { reply_to: seq, full: said, heard: said, interrupted: true, mind: "brain" } });
+        // A brain turn of its own (two minds) speaks beside its text, so delivery settles what of it was heard (k-cutwork-1).
+        await deps.journal.add({ kind: "agent_said", conv, payload: { reply_to: seq, full: said, heard: said, interrupted: true, mind: "brain", ...(mine ? unspokenYet(said) : {}) } });
       }
     }
   };
 
-  /** Voice: the waiting brain segment takes the conversation when a wake could start now (k-mind-1 item c). */
+  /** Voice: the waiting brain segment takes the conversation when a wake could start now (k-mind-1 item c); it gets no slot, at once, when a newer owner message waits for the brain (k-oldanswer-1). */
   function trySlot(conv: Conv): void {
-    const take = slotWaiter.get(conv);
-    if (take === undefined || decide("wake", mediumOf(conv), stateOf(conv, "wake")) !== "start") return;
+    const segment = slotWaiter.get(conv);
+    const outdated = segment?.asked !== undefined && (newestThinkSeq(waiting.get(conv) ?? []) ?? 0) > segment.asked;
+    if (segment === undefined || (!outdated && decide("wake", mediumOf(conv), stateOf(conv, "wake")) !== "start")) return;
     slotWaiter.delete(conv);
-    take();
+    if (outdated) segment.withdraw(); else segment.take();
   }
 
-  /** Voice: a brain turn starts at once and is not awaited; its end tries the waiting rows again (k-mind-1 item b). */
+  /** Voice with two minds: a brain turn starts at once and is not awaited; its end tries the waiting rows again (k-mind-1 item b). */
   function drainBrain(conv: Conv): Promise<void> {
-    trySlot(conv);
     const rows = waiting.get(conv);
     if (rows === undefined || thinking.has(conv)) return Promise.resolve();
     waiting.delete(conv);
     const controller = new AbortController();
-    thinking.set(conv, { since: now(), controller });
-    const hold: WakeHold = () => new Promise<WakeSlot>((resolve) => {
-      slotWaiter.set(conv, () => {
+    thinking.set(conv, { controller, rows, words: wordsOf(rows), phase: "works" });
+    const hold: WakeHold = (asked) => new Promise<WakeSlot | undefined>((resolve) => {
+      slotWaiter.set(conv, { asked, withdraw: () => resolve(undefined), take: () => {
         // The slot takes the conversation as a turn does; its release gives it back as a turn's end does.
         states.set(conv, "replying");
         let give = () => {};
         const tail = new Promise<void>((done) => { give = done; });
         tails.set(conv, tail);
-        running.set(conv, controller);
+        const speech = new AbortController(); // The owner's words stop this segment's speech; the brain works on (k-cutwork-1).
+        running.set(conv, speech);
         resolve({
-          controller,
-          release: () => {
-            if (running.get(conv) === controller) running.delete(conv);
+          controller, speech,
+          release: (last) => {
+            const turn = thinking.get(conv);
+            if (last === true && turn?.phase === "finished") turn.phase = "over";
+            if (running.get(conv) === speech) running.delete(conv);
             give();
             if (tails.get(conv) === tail) {
               tails.delete(conv);
@@ -163,28 +197,31 @@ export function createIntake(deps: IntakeDeps) {
             }
           },
         });
-      });
+      } });
       trySlot(conv);
     });
     void (async () => {
       try {
-        await delivery?.runWake(conv, [...rows], wakeTalk(conv, [...rows], controller), hold);
+        await delivery?.runWake(conv, [...rows], wakeTalk(conv, [...rows], controller), hold, true);
+        // Its model ran and nothing failed, so these words are told: a row given again meanwhile must not name them in the next turn.
+        if (thinking.get(conv)?.since !== undefined) for (const id of rows) thinkWords.delete(id);
       } catch (error) {
         await deps.journal.add({ kind: "turn_failed", conv, payload: { rows: [...rows], message: messageOf(error) } });
         deps.onStage?.("turn_failed", { conv, rows: rows.size });
       } finally {
         const pending = waiting.get(conv);
-        questions.forget([...rows].filter((id) => !pending?.has(id)));
+        forgetRows([...rows].filter((id) => !pending?.has(id)));
         if (thinking.get(conv)?.controller === controller) thinking.delete(conv);
       }
       // A new row during this turn is a new trigger. A failure alone schedules nothing.
-      await drainBrain(conv);
+      await drainWake(conv);
     })().catch(() => deps.onStage?.("wake_failed", { conv }));
     return Promise.resolve();
   }
 
   function drainWake(conv: Conv): Promise<void> {
-    if (mediumOf(conv) === "voice" && deps.oneMind?.() !== true) return drainBrain(conv);
+    trySlot(conv); // A running two-mind turn speaks to its end whatever the switch says now; the next wake takes the new mode (k-cutwork-1).
+    if (mediumOf(conv) === "voice" && (thinking.has(conv) || deps.oneMind?.() !== true)) return drainBrain(conv);
     const rows = waiting.get(conv);
     if (rows === undefined || tails.has(conv) || decide("wake", mediumOf(conv), stateOf(conv, "wake")) !== "start") return Promise.resolve();
     waiting.delete(conv);
@@ -203,7 +240,7 @@ export function createIntake(deps: IntakeDeps) {
         deps.onStage?.("turn_failed", { conv, rows: rows.size });
       } finally {
         const pending = waiting.get(conv);
-        questions.forget([...rows].filter((id) => !pending?.has(id)));
+        forgetRows([...rows].filter((id) => !pending?.has(id)));
         if (running.get(conv) === controller) running.delete(conv);
         release();
         if (tails.get(conv) === tail) {
@@ -216,31 +253,28 @@ export function createIntake(deps: IntakeDeps) {
     })();
   }
 
-  /** The judge or mouth wakes the brain; accepted hand-off state survives every attempt of this message (k-handoff-1). */
-  async function* attempts(conv: Conv, seq: number, text: string, options: OwnerOptions, brain: { woken: boolean; note?: string; handed?: boolean; tone?: VoiceTone }, mind: "mouth" | "brain", identity?: string): AsyncIterable<string> {
+  /** The judge or the mouth wakes the brain, and what woke it survives every attempt of this message (k-handoff-1). */
+  async function* attempts(conv: Conv, seq: number, text: string, options: OwnerOptions, brain: Waking, mind: "mouth" | "brain", identity?: string): AsyncIterable<string> {
     const { onSegmentEnd, tag, spoken } = options;
     // A cut turn's row: what the owner got of it, and the bot that spoke it (k-bot-1).
     const cutRow = async (said: string) => {
-      await deps.journal.add({ kind: "agent_said", conv, payload: { reply_to: seq, full: said, heard: mind === "mouth" ? "" : said, interrupted: true, mind, ...(brain.handed ? { handed: true, note: brain.note } : {}), ...(identity === undefined ? {} : { speaker: identity }) } });
+      await deps.journal.add({ kind: "agent_said", conv, payload: { reply_to: seq, full: said, heard: mind === "mouth" ? "" : said, interrupted: true, mind, ...(brain.route === undefined ? {} : { route: brain.route }), ...(identity === undefined ? {} : { speaker: identity }) } });
       options.onCut?.();
     };
     for (let attempt = 1; ; attempt += 1) {
       const controller = new AbortController();
       running.set(conv, controller);
+      // A failed attempt's mark is not this one's; the wake it decided stays.
+      brain.route = undefined;
       let said = "";
       try {
         // The judge decides whether the brain is woken, once, on the first attempt (k-jev-1, k-geminidecision-1); a cut during its wait ends the attempt with no text and wakes nobody.
         if (mind === "mouth" && attempt === 1 && deps.judge !== undefined) {
           const decision = await deps.judge(conv, seq, text, controller.signal, options.audio);
-          brain.woken = decision.woken && !controller.signal.aborted;
+          if (decision.woken && !controller.signal.aborted) brain.woken = true;
           if (!controller.signal.aborted && decision.tone !== undefined) brain.tone = decision.tone;
         }
-        const since = thinking.get(conv)?.since;
-        const handOff = brain.woken ? undefined : (note?: string) => {
-          brain.woken = true;
-          brain.note = note;
-          brain.handed = true;
-        };
+        const state = brainState(conv);
         const input = {
           conv, seq, text, signal: controller.signal,
           ...(tag === undefined ? {} : { tag }),
@@ -250,9 +284,11 @@ export function createIntake(deps: IntakeDeps) {
           ...(identity === undefined ? {} : { identity }),
           ...(options.asked === undefined ? {} : { asked: options.asked }),
           ...(mind === "mouth" ? { mouth: {
-            woken: brain.woken,
-            ...(since === undefined ? {} : { thinkingSince: since }),
-            ...(brain.handed ? { handed: { note: brain.note } } : handOff === undefined ? {} : { handOff }),
+            ...(state === undefined ? {} : { brain: state }),
+            onRoute: (route: Route) => {
+              brain.route = route;
+              if (route === "brain") brain.woken = true;
+            },
           } } : {}),
         };
         if (!controller.signal.aborted) {
@@ -272,7 +308,11 @@ export function createIntake(deps: IntakeDeps) {
         options.onAttemptFailed?.();
         await deps.journal.add({ kind: "turn_failed", conv, payload: { reply_to: seq, message: messageOf(error) } });
         // A request past the model's window after trimming is not run again: the turn's tools have run (k-context-overflow-1).
-        if (attempt === ATTEMPTS || isTerminalOverflow(error)) throw error;
+        if (attempt === ATTEMPTS || isTerminalOverflow(error)) {
+          // Nobody answered the owner, so the brain gets the words (k-mouthroute-1).
+          if (mind === "mouth") brain.woken = true;
+          throw error;
+        }
       } finally {
         if (running.get(conv) === controller) running.delete(conv);
       }
@@ -347,7 +387,7 @@ export function createIntake(deps: IntakeDeps) {
     let seq: number | undefined;
     let said = "";
     let cut = false;
-    const brain: { woken: boolean; note?: string; handed?: boolean; tone?: VoiceTone } = { woken: true };
+    const brain: Waking = { woken: false };
     try {
       seq = await written;
       options.onSeq?.(seq);
@@ -366,12 +406,16 @@ export function createIntake(deps: IntakeDeps) {
       // Flush the owner's last segment before a wake can enqueue its reply (k-deliver-1).
       options.onSegmentEnd?.();
       release();
+      if (mouthMode && seq !== undefined && !stopping) deps.onStage?.("brain_wake", { conv, seq, route: brain.route ?? "none", woken: brain.woken });
       // Every owner message on voice woken by the judge or mouth gives its words to the brain, also one a newer message followed (k-mind-1, k-handoff-1).
       if (mouthMode && seq !== undefined && !stopping && brain.woken) {
         const thinkSeq = seq;
         questions.think(thinkSeq, options.asked);
+        thinkWords.set(thinkRowId(thinkSeq), text);
+        const [oldest] = thinkWords.keys();
+        if (thinkWords.size > MAX_CACHED_ROWS && oldest !== undefined) thinkWords.delete(oldest);
         await deps.think?.(conv, thinkSeq, text, brain.tone).catch((error: unknown) => {
-          questions.forget([thinkRowId(thinkSeq)]);
+          forgetRows([thinkRowId(thinkSeq)]);
           deps.onStage?.("think_failed", { conv, seq: thinkSeq, message: messageOf(error) });
         });
       }
@@ -407,11 +451,12 @@ export function createIntake(deps: IntakeDeps) {
       waiting.set(conv, rows);
       await drainWake(conv);
     },
-    /** Stops the conversation's turn in flight; its `agent_said` says `interrupted`. */
+    /** Stops the conversation's turn or speech in flight, and on voice its brain turn too (k-cutwork-1); its `agent_said` says `interrupted`. */
     async abort(conv: Conv): Promise<void> {
+      thinking.get(conv)?.controller.abort();
       running.get(conv)?.abort();
     },
-    /** The owner spoke over the reply (a voice channel's barge-in): on voice with one mind, once a tool call has begun, only the speech stops and the message's row is written now (k-voicejoin-1); otherwise as `abort`. */
+    /** The owner spoke over the reply (a voice channel's barge-in): on voice with one mind, once a tool call has begun, only the speech stops and the message's row is written now (k-voicejoin-1); otherwise what speaks or runs stops, and on voice the brain works on (k-cutwork-1). */
     cut(conv: Conv): void {
       if (!voiceJoin.cut(conv)) running.get(conv)?.abort();
     },

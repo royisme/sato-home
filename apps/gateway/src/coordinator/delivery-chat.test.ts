@@ -40,7 +40,7 @@ async function setup(beforeReply?: (conv: Conv) => Promise<void>, voicePorts: Pi
   } });
   const door = createConversationsDoor({ spaces: { personaDir: "/nonexistent", notifier: { enqueue: () => { throw new Error("no rename here"); } }, announce: () => {}, onStage: () => {} }, intake, threads, journal, database, now, ownerWords: (text) => text });
   const delivery = createDelivery({
-    database, notifier, journal, now, oneMind, onStage: () => {}, quiet: () => QUIET,
+    database, notifier, journal, now, onStage: () => {}, quiet: () => QUIET,
     wake: (conv, ids) => {
       const wake = intake.wake(conv, ids);
       wakes.push(wake);

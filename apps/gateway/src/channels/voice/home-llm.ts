@@ -7,7 +7,7 @@
 
 import { DEFAULT_API_CONNECT_OPTIONS, FlushSentinel, llm, type APIConnectOptions } from "@livekit/agents";
 import { randomUUID } from "node:crypto";
-import { isSilentReply, SILENT_MARKER } from "../../coordinator/journal";
+import { isSilentReply, SILENT_MARKER, SILENT_SENDS_NOTHING } from "../../coordinator/journal";
 import type { Intake } from "../../coordinator/intake";
 import type { Stage } from "../../ops/log";
 
@@ -18,14 +18,14 @@ export type VoiceRoom = "device" | "page";
  * words reached the host and never who spoke or to whom, because a microphone proves neither.
  */
 export const DEVICE_TAG =
-  "[device] Speech-to-text wrote this from what the room audio board's microphone heard; it does not tell who spoke or to whom. Your reply is spoken aloud by the board. A reply that is empty or starts with [SILENT] sends nothing.";
+  `[device] Speech-to-text wrote this from what the room audio board's microphone heard; it does not tell who spoke or to whom. Your reply is spoken aloud by the board. ${SILENT_SENDS_NOTHING}`;
 
 /**
  * Fixed host context tag prepended to transcribed web page speech passed into intake (k-heardfacts-1). It says how the
  * words reached the host and never who spoke or to whom, because a microphone proves neither.
  */
 export const PAGE_TAG =
-  "[page] Speech-to-text wrote this from what the microphone of the voice web page on the Mac heard; it does not tell who spoke or to whom. Your reply is spoken aloud on the page. A reply that is empty or starts with [SILENT] sends nothing.";
+  `[page] Speech-to-text wrote this from what the microphone of the voice web page on the Mac heard; it does not tell who spoke or to whom. Your reply is spoken aloud on the page. ${SILENT_SENDS_NOTHING}`;
 
 const ROOM_TAGS: Record<VoiceRoom, string> = {
   device: DEVICE_TAG,
@@ -96,6 +96,8 @@ export type HomeLLMDeps = {
   intake: Pick<Intake, "owner" | "cut">;
   takeUtteranceAudio?: (text: string) => Int16Array | undefined;
   onStage?: Stage;
+  /** The clock the reply's times use, counted from the owner's last word (k-voiceturn-1); a test replaces it. */
+  now?: () => number;
 };
 
 /** LiveKit `llm.LLM` implementation that routes each final transcript to `intake.owner(conv, ...)`. */
@@ -168,22 +170,29 @@ export class HomeLLMStream extends llm.LLMStream {
 
   protected async run(): Promise<void> {
     const signal = this.abortController.signal;
+    const now = this.#deps.now ?? Date.now;
+    const items = this.chatCtx.items;
+    const last = items[items.length - 1];
+    // LiveKit fills the owner message's metrics at the commit, after an early reply may have started (k-voiceturn-1).
+    const ownerMessage = last?.type === "message" && last.role === "user" ? last : undefined;
+    let state: SilentFilterState = { kind: "pending", buffer: "" };
+    let replyTo: number | undefined;
+    let textAt: number | undefined;
+    let toolAt: number | undefined;
+    let failed = false;
     try {
       if (signal.aborted) return;
-      const items = this.chatCtx.items;
-      const last = items[items.length - 1];
-      const text = last?.type === "message" && last.role === "user" ? last.textContent : undefined;
+      const text = ownerMessage?.textContent;
       if (text === undefined || text.trim().length === 0) {
         this.#deps.onStage?.("no_owner_words");
         return;
       }
 
       const id = randomUUID();
-      let state: SilentFilterState = { kind: "pending", buffer: "" };
-      let replyTo: number | undefined;
       const emit = (content: string): boolean => {
         if (content === "") return false;
         this.queue.put({ id, delta: { role: "assistant", content, ...(replyTo === undefined ? {} : { extra: { [REPLY_TO_EXTRA]: replyTo } }) } });
+        if (textAt === undefined) textAt = now();
         return true;
       };
 
@@ -192,7 +201,11 @@ export class HomeLLMStream extends llm.LLMStream {
         tag: ROOM_TAGS[this.#conv],
         ...(audio === undefined ? {} : { audio }),
         onSeq: (seq) => { replyTo = seq; },
+        // The next attempt is a reply of its own, so its [SILENT] is read as one also after words were spoken (k-mouthroute-1).
+        onAttemptFailed: () => { state = { kind: "pending", buffer: "" }; },
         onSegmentEnd: () => {
+          // A round ended in tool calls before any speakable text: the first one starts the owner's silence (k-voiceturn-1).
+          if (!signal.aborted && textAt === undefined && toolAt === undefined) toolAt = now();
           // An LLM node may return a FlushSentinel (agent.d.ts:149), the default node passes each item on unchanged (agent.js:366-368), and the metrics loop reads only optional fields (llm/llm.js:248-270).
           // boundary: the sentinel rides the framework's chunk queue; the consumer checks it by identity
           if (!signal.aborted && state.kind === "speaking" && state.emitted) this.queue.put(FlushSentinel as unknown as llm.ChatChunk);
@@ -220,8 +233,31 @@ export class HomeLLMStream extends llm.LLMStream {
       if (!signal.aborted && state.kind === "pending" && !isSilentReply(state.buffer)) {
         emit(state.buffer);
       }
+    } catch (error) {
+      failed = true;
+      throw error;
     } finally {
       signal.removeEventListener("abort", this.#onAbort);
+      if (replyTo !== undefined) {
+        const end = signal.aborted ? "cut" : failed ? "failed" : textAt !== undefined ? "text" : state.kind === "suppressed" ? "silent" : "none";
+        const endedAt = now();
+        const metrics = ownerMessage?.metrics;
+        const fields: Record<string, unknown> = { room: this.#conv, seq: replyTo, end };
+        const zeroMs = metrics?.stoppedSpeakingAt === undefined ? undefined : Math.round(metrics.stoppedSpeakingAt * 1000);
+        if (metrics !== undefined && zeroMs !== undefined) {
+          if (typeof metrics.transcriptionDelay === "number") fields.stt_ms = Math.round(metrics.transcriptionDelay * 1000);
+          if (typeof metrics.endOfTurnDelay === "number") fields.turn_ms = Math.round(metrics.endOfTurnDelay * 1000);
+          if (toolAt !== undefined && (textAt !== undefined || end === "cut")) fields.tool_ms = Math.round(toolAt - zeroMs);
+          if (textAt !== undefined) fields.text_ms = Math.round(textAt - zeroMs);
+          fields.end_ms = Math.round(endedAt - zeroMs);
+        }
+        // k-voiceturn-1: one voice_reply per reply, with its owner row's seq; times are milliseconds from
+        // metrics.stoppedSpeakingAt (the owner's last word), except tts_ms in room-reports.ts's voice_sound.
+        // A voice_reply with no voice_sound of the same seq is a turn the owner heard nothing of; the first
+        // piece went to speech at sound_ms - tts_ms; the model rounds and their tools are the controller_round
+        // lines of the seq; stages overlap (a reply may start before the turn is finished) and are never summed.
+        this.#deps.onStage?.("voice_reply", fields);
+      }
     }
   }
 }

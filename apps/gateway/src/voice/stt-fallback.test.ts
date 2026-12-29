@@ -1,6 +1,8 @@
 // Proves streaming STT follows the live pick, retries failed turns (even after a mid-utterance turnComplete) once, and never retries clean silence.
 import { expect, test } from "bun:test";
+import { config } from "../config";
 import { STT_MODELS } from "../config/model-lists";
+import { saveConfig } from "../config/store";
 import { sttOrder } from "./speech";
 import { SttTurn, type LiveSocket, type SttCallbacks, type Transcript } from "./stt";
 import { FallbackSttTurn, sttFactory } from "./stt-fallback";
@@ -257,4 +259,31 @@ test.each([
   expect(await pending).toEqual({ text: "from batch" });
   expect(stages).toContain("stt_error");
   expect(calls.map((call) => call.url)).toEqual(["https://api.elevenlabs.io/v1/speech-to-text"]);
+});
+
+test("a failed live turn asks the saved voice.sttBatchModel on the same factory (k-localname-1)", async () => {
+  const before = config.providers.sttBatchModel;
+  saveConfig({ voice: { sttBatchModel: "gemini-3.8-flash" } });
+  try {
+    const urls: string[] = [];
+    const fetchImpl = (async (input: string | URL | Request) => {
+      const url = String(input);
+      urls.push(url);
+      if (url.includes("generativelanguage")) return Response.json({ candidates: [{ content: { parts: [{ text: "heard" }] } }] });
+      return new Response("down", { status: 500 });
+    }) as unknown as typeof fetch;
+    const make = sttFactory("gemini-test-key", undefined, () => ({ provider: "cohere-local", model: "cohere-local" }), { fetchImpl });
+    const first = make({ onInterim: () => {} });
+    first.send(new Int16Array(1600).fill(1));
+    expect(await first.end(100)).toEqual({ text: "heard" });
+    const geminiUrls = () => urls.filter((url) => url.includes("generativelanguage"));
+    expect(geminiUrls()[0]).toContain("/models/gemini-3.8-flash:generateContent");
+    saveConfig({ voice: { sttBatchModel: "gemini-next-live" } });
+    const second = make({ onInterim: () => {} });
+    second.send(new Int16Array(1600).fill(2));
+    expect(await second.end(100)).toEqual({ text: "heard" });
+    expect(geminiUrls().at(-1)).toContain("/models/gemini-next-live:generateContent");
+  } finally {
+    saveConfig({ voice: { sttBatchModel: before } });
+  }
 });

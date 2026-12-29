@@ -47,7 +47,7 @@ channel. The files of each channel, one folder under `channels/` each (k-chan-3)
 
 Shared by channels: `channels/channel-tools.ts` (a channel's tools and its card facts),
 `owner-turn.ts` (the one owner turn) and `voice/speech.ts` (the STT and TTS factories, and the batch
-transcription of a whole recording (ElevenLabs `scribe_v3` first when its key is set, `gemini-3.8-flash` when it fails), whose last 20 recordings `voice/stt-recordings.ts` keeps under
+transcription of a whole recording (ElevenLabs `scribe_v3` first when its key is set, `voice.sttBatchModel` when it fails), whose last 20 recordings `voice/stt-recordings.ts` keeps under
 `~/.homeagent/stt-recordings/`), the last two built once in `wiring/`; neither channel imports or
 receives the other (d-peers-1). Delivery rules that are not a channel stay in `reach/`: presence,
 notify, quiet hours, contact, reminders, routines.

@@ -1,6 +1,8 @@
 // Proves whole recordings follow the live STT pick, retry failures (not silence), and redact errors.
 import { expect, spyOn, test } from "bun:test";
+import { config } from "../config";
 import { STT_MODELS } from "../config/model-lists";
+import { saveConfig } from "../config/store";
 import { sttOrder } from "./speech";
 import { batchStt, transcribeGemini, wav } from "./stt-batch";
 
@@ -257,5 +259,21 @@ test("an ElevenLabs 200 whose body read its own deadline aborts falls back to Ge
     ]);
   } finally {
     timeout.mockRestore();
+  }
+});
+
+test("voice.sttBatchModel is read on each recording on the same factory, starting from gemini-3.8-flash (k-localname-1)", async () => {
+  const before = config.providers.sttBatchModel;
+  saveConfig({ voice: { sttBatchModel: "gemini-3.8-flash" } });
+  try {
+    const { calls, fetchImpl } = recorder(async () => geminiText("ok"));
+    const transcribe = batchStt({ ...base, fetchImpl, readStt: () => STT_MODELS[1] });
+    expect(await transcribe(oneSecond())).toEqual({ text: "ok" });
+    expect(calls[0]!.url).toBe(ENDPOINT);
+    saveConfig({ voice: { sttBatchModel: "gemini-next-batch" } });
+    expect(await transcribe(oneSecond())).toEqual({ text: "ok" });
+    expect(calls[1]!.url).toBe("https://generativelanguage.googleapis.com/v1beta/models/gemini-next-batch:generateContent");
+  } finally {
+    saveConfig({ voice: { sttBatchModel: before } });
   }
 });
