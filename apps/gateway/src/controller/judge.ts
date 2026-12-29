@@ -1,9 +1,9 @@
-// Fast judge in front of the brain (k-jev-1, k-geminidecision-1): routes an owner message as
-// `fast`, `big` or `clarify` either directly through Google's Gemini Decisions API (`google/*`) or
-// through the distribution's own judge call (`DISTRIBUTION.callExtraJudgeModel`, k-public-seam-1). It chooses no word and no model for the reply;
-// `coordinator/brain-judge.ts` applies the one rule that turns its answer into "wake the brain or
-// not". A failure never throws: it is an `error` answer, and the rule wakes the brain on a timeout
-// or another error, and not on `no_endpoint`.
+// Fast judge in front of the mouth (k-gate-1, k-geminidecision-1): says whether an owner message on
+// voice was said to the agent (`to_assistant`, `not_to_assistant`), either directly through Google's
+// Gemini Decisions API (`google/*`) or through the distribution's own judge call
+// (`DISTRIBUTION.callExtraJudgeModel`, k-public-seam-1). It chooses no word, no mind and no model for the
+// reply; `coordinator/brain-judge.ts` applies the one threshold that turns its answer into silence. A
+// failure never throws: it is an `error` answer, and the mouth then decides alone.
 //
 // Caller: `coordinator/brain-judge.ts`. A test passes a fake `fetch` and an endpoint or Gemini key.
 
@@ -15,7 +15,6 @@ import {
   JUDGE_TIMEOUT,
   JUDGE_TIMEOUT_MS,
   judgeWithGemini,
-  ROUTING_CRITERIA,
   type JudgeAnswer,
   type JudgeInput,
   type JudgeLine,
@@ -26,7 +25,6 @@ export {
   JUDGE_NO_ENDPOINT,
   JUDGE_TIMEOUT,
   JUDGE_TIMEOUT_MS,
-  ROUTING_CRITERIA,
   type JudgeAnswer,
   type JudgeInput,
   type JudgeLine,

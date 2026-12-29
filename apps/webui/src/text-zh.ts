@@ -267,7 +267,7 @@ export const zh: Record<TextKey, string> = {
   "models.mouth": "语音小模型",
   "models.mouth.hint": "语音先由这个小模型回答。",
   "models.judge": "听判模型",
-  "models.judge.hint": "决定语音是否唤醒大脑。",
+  "models.judge.hint": "判断一句话是不是对它说的；不是，它就不出声。",
   "models.judge.off": "关闭",
   "models.task": "后台任务",
   "models.task.hint": "下一个任务的默认模型。",

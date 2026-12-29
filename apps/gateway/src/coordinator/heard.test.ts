@@ -78,10 +78,10 @@ test("an unspoken answer is said nowhere: the SQL reads each row as saidText doe
     const asked: string[][] = [];
     const decide = createBrainJudge({ database: db.database, model: () => "typesafe/jev-1.14", onStage: () => {}, ask: async (input) => {
       asked.push(input.lines.map((line) => line.text));
-      return { choice: "fast", confidence: 1, ms: 1 };
+      return { choice: "to_assistant", confidence: 1, ms: 1 };
     } });
     const seq = await journal.add({ kind: "owner_said", conv: "device", payload: { text: "你好" } });
-    await decide("device", seq, "你好", new AbortController().signal);
+    await decide("device", seq, "你好", new AbortController().signal).decision;
     expect(asked).toEqual([["天气怎么样", "我查一下。", "很长", "没有 heard 的旧行"]]);
     expect(JSON.stringify(await journal.others("telegram", 12, 200))).not.toContain(ANSWER);
     expect(JSON.stringify(await journal.lines("device", {}, 10_000))).not.toContain(ANSWER);

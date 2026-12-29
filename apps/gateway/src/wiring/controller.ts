@@ -4,7 +4,7 @@
 
 import { join } from "node:path";
 import { readHistory } from "../agent/history";
-import { buildInstructions, buildMouthInstructions, membersOf, readBot, readThread } from "../agent/persona";
+import { agentName, buildInstructions, buildMouthInstructions, membersOf, readBot, readThread } from "../agent/persona";
 import { buildHomeCard, buildMouthCard, startPersona } from "../agent/home-card";
 import { createIntake } from "../coordinator/intake";
 import { thinkRowId } from "../coordinator/asked-questions";
@@ -224,7 +224,7 @@ export async function wireController(base: Base, tasks: Tasks, main: Main, jobs:
     // A bot the owner picked takes its turn only while the thread's members: line names it and its file is there (k-bot-1).
     isMember: (conv, name) => { const thread = threads.nameOf(conv); return thread !== undefined && membersOf(personaDir, thread).includes(name); },
     think: async (conv, seq, text, tone) => { await controller.announce?.(await real.notifier.enqueue({ id: thinkRowId(seq), taskId: `think:${seq}`, revision: 0, kind: "think", priority: 2, conv, text, ...(tone === undefined ? {} : { tone }) })); },
-    judge: createBrainJudge({ database: db.database, geminiKey, model: () => {
+    judge: createBrainJudge({ database: db.database, geminiKey, name: () => agentName(personaDir), model: () => {
       // A save by another process (the CLI) reaches the live object only through this read (k-toolthrow-1).
       refreshLiveConfig();
       return persisted.controller.judge.model;

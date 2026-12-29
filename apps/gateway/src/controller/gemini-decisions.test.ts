@@ -1,11 +1,12 @@
 // Proves the direct Google Gemini Decisions API judge's wire format, WAV encoding, 30 s audio cap, raw tone pass-through and error handling without network or model calls (k-geminidecision-1).
 import { expect, test } from "bun:test";
 import {
+  addressedQuestion,
+  formatJudgeConversation,
   GEMINI_DECISIONS_URL,
   JUDGE_NO_ENDPOINT,
   JUDGE_TIMEOUT,
   judgeWithGemini,
-  ROUTING_CRITERIA,
   TONE_CRITERIA,
 } from "./gemini-decisions";
 
@@ -28,10 +29,30 @@ const fakeFetch = (reply: (signal: AbortSignal) => Promise<Response>) => {
   return { fetcher, calls };
 };
 
-test("text-only calls send string input, stripped model id, routing only, and key in header only", async () => {
+test("the question and the conversation are the measured texts, with the agent's name and without it (k-gate-1)", async () => {
+  // Purpose: the numbers of the item hold for these words only, so they are written out here and not built.
+  const not_to_assistant = "not said to the assistant: people talking to each other, a call, a lesson, a TV, or a scrap of talk";
+  const named = {
+    type: "choice",
+    instructions: "A voice assistant named Luka stands on a desk in a home. Its microphone hears everything in the room: talk between people, phone calls, a TV, a language lesson. Decide if the last line was said to the assistant.",
+    criteria: { to_assistant: "said to the assistant: its name, a request, a question for it, a greeting, or a reply to what it just said", not_to_assistant },
+  };
+  expect(addressedQuestion("Luka")).toEqual(named);
+  expect(addressedQuestion()).toEqual({
+    type: "choice",
+    instructions: "A voice assistant stands on a desk in a home. Its microphone hears everything in the room: talk between people, phone calls, a TV, a language lesson. Decide if the last line was said to the assistant.",
+    criteria: { to_assistant: "said to the assistant: a request, a question for it, a greeting, or a reply to what it just said", not_to_assistant },
+  });
+  expect(formatJudgeConversation(baseInput())).toBe("voice in the room: 嗨\nassistant: 早啊\nvoice in the room: 明天要带伞吗");
+  const fake = fakeFetch(async () => ok({ answers: { addressed: { choice: "to_assistant", confidence: 0.9 } } }));
+  await judgeWithGemini({ ...baseInput(), name: "Luka" }, { model: "google/gemini-decision-1", apiKey: KEY, fetch: fake.fetcher });
+  expect(JSON.parse(fake.calls[0]!.init.body as string).questions).toEqual({ addressed: named });
+});
+
+test("text-only calls send string input, stripped model id, the addressed question only, and key in header only", async () => {
   const fake = fakeFetch(async () => ok({
     answers: {
-      routing: { choice: "fast", confidence: 0.96 },
+      addressed: { choice: "to_assistant", confidence: 0.96 },
       tone: { choice: "happy", confidence: 0.99 },
     },
   }));
@@ -40,7 +61,7 @@ test("text-only calls send string input, stripped model id, routing only, and ke
     apiKey: KEY,
     fetch: fake.fetcher,
   });
-  expect(answer).toMatchObject({ choice: "fast", confidence: 0.96 });
+  expect(answer).toMatchObject({ choice: "to_assistant", confidence: 0.96 });
   expect("tone" in answer).toBe(false);
   expect(fake.calls).toHaveLength(1);
   const { url, init } = fake.calls[0]!;
@@ -50,13 +71,9 @@ test("text-only calls send string input, stripped model id, routing only, and ke
   expect(init.headers).toEqual({ "Content-Type": "application/json", "x-goog-api-key": KEY });
   expect(JSON.parse(init.body as string)).toEqual({
     model: "gemini-decision-1",
-    input: "owner: 嗨\nagent: 早啊\nowner: 明天要带伞吗",
+    input: "voice in the room: 嗨\nassistant: 早啊\nvoice in the room: 明天要带伞吗",
     questions: {
-      routing: {
-        type: "choice",
-        instructions: "Route the owner's latest message.",
-        criteria: ROUTING_CRITERIA,
-      },
+      addressed: addressedQuestion(),
     },
   });
 
@@ -70,11 +87,11 @@ test("text-only calls send string input, stripped model id, routing only, and ke
   expect(JSON.parse(fake.calls[1]!.init.body as string).questions.tone).toBeUndefined();
 });
 
-test("audio + text calls send multimodal WAV input with routing and tone questions and return confident non-neutral tone", async () => {
+test("audio + text calls send multimodal WAV input with the addressed and the tone question and return confident non-neutral tone", async () => {
   const pcm = new Int16Array([0, 1000, -1000, 32767, -32768]);
   const fake = fakeFetch(async () => ok({
     answers: {
-      routing: { choice: "big", confidence: 0.91 },
+      addressed: { choice: "not_to_assistant", confidence: 0.91 },
       tone: { choice: "frustrated", confidence: 0.88 },
     },
   }));
@@ -84,17 +101,17 @@ test("audio + text calls send multimodal WAV input with routing and tone questio
     fetch: fake.fetcher,
   });
   expect(answer).toMatchObject({
-    choice: "big",
+    choice: "not_to_assistant",
     confidence: 0.91,
     tone: { label: "frustrated", confidence: 0.88 },
   });
   const body = JSON.parse(fake.calls[0]!.init.body as string) as {
     model: string;
     input: [{ type: string; text: string }, { type: string; mime_type: string; data: string }];
-    questions: { routing: unknown; tone: { type: string; instructions: string; criteria: unknown } };
+    questions: { addressed: unknown; tone: { type: string; instructions: string; criteria: unknown } };
   };
   expect(body.model).toBe("gemini-decision-1");
-  expect(body.input[0]).toEqual({ type: "text", text: "owner: 嗨\nagent: 早啊\nowner: 明天要带伞吗" });
+  expect(body.input[0]).toEqual({ type: "text", text: "voice in the room: 嗨\nassistant: 早啊\nvoice in the room: 明天要带伞吗" });
   expect(body.input[1].type).toBe("audio");
   expect(body.input[1].mime_type).toBe("audio/wav");
   const wavBytes = Buffer.from(body.input[1].data, "base64");
@@ -105,11 +122,7 @@ test("audio + text calls send multimodal WAV input with routing and tone questio
   expect(wavBytes.readInt16LE(44 + 2)).toBe(1000);
   expect(wavBytes.readInt16LE(44 + 6)).toBe(32767);
   expect(body.questions).toEqual({
-    routing: {
-      type: "choice",
-      instructions: "Route the owner's latest message.",
-      criteria: ROUTING_CRITERIA,
-    },
+    addressed: addressedQuestion(),
     tone: {
       type: "choice",
       instructions: "Classify the speaker's acoustic vocal tone and emotion from the audio alone. Report only vocal tone, not intent or addressee.",
@@ -118,7 +131,7 @@ test("audio + text calls send multimodal WAV input with routing and tone questio
   });
 });
 
-test("known tone labels (neutral and low confidence included) pass through unchanged; unknown or malformed tones are omitted while routing succeeds", async () => {
+test("known tone labels (neutral and low confidence included) pass through unchanged; unknown or malformed tones are omitted while the addressed answer stands", async () => {
   const pcm = new Int16Array([10, 20, 30]);
   const keptCases = [
     { choice: "neutral", confidence: 0.3 },
@@ -126,13 +139,13 @@ test("known tone labels (neutral and low confidence included) pass through uncha
     { choice: "whispered", confidence: 0.75 },
   ];
   for (const tone of keptCases) {
-    const fake = fakeFetch(async () => ok({ answers: { routing: { choice: "fast", confidence: 0.92 }, tone } }));
+    const fake = fakeFetch(async () => ok({ answers: { addressed: { choice: "to_assistant", confidence: 0.92 }, tone } }));
     const answer = await judgeWithGemini(baseInput(new AbortController().signal, pcm), {
       model: "google/gemini-decision-1",
       apiKey: KEY,
       fetch: fake.fetcher,
     });
-    expect(answer).toMatchObject({ choice: "fast", confidence: 0.92, tone: { label: tone.choice, confidence: tone.confidence } });
+    expect(answer).toMatchObject({ choice: "to_assistant", confidence: 0.92, tone: { label: tone.choice, confidence: tone.confidence } });
   }
   const droppedCases = [
     { choice: "sarcastic", confidence: 0.95 },
@@ -141,13 +154,13 @@ test("known tone labels (neutral and low confidence included) pass through uncha
     null,
   ];
   for (const tone of droppedCases) {
-    const fake = fakeFetch(async () => ok({ answers: { routing: { choice: "fast", confidence: 0.92 }, tone } }));
+    const fake = fakeFetch(async () => ok({ answers: { addressed: { choice: "to_assistant", confidence: 0.92 }, tone } }));
     const answer = await judgeWithGemini(baseInput(new AbortController().signal, pcm), {
       model: "google/gemini-decision-1",
       apiKey: KEY,
       fetch: fake.fetcher,
     });
-    expect(answer).toMatchObject({ choice: "fast", confidence: 0.92 });
+    expect(answer).toMatchObject({ choice: "to_assistant", confidence: 0.92 });
     expect("tone" in answer).toBe(false);
   }
 });
@@ -159,7 +172,7 @@ test("audio longer than 30 s is truncated to the trailing 30 s before WAV encodi
   pcm.fill(111, 0, leadSamples);
   pcm.fill(222, leadSamples);
   pcm[pcm.length - 1] = 333;
-  const fake = fakeFetch(async () => ok({ answers: { routing: { choice: "fast", confidence: 0.9 } } }));
+  const fake = fakeFetch(async () => ok({ answers: { addressed: { choice: "to_assistant", confidence: 0.9 } } }));
   await judgeWithGemini(baseInput(new AbortController().signal, pcm), {
     model: "google/gemini-decision-1",
     apiKey: KEY,
@@ -192,10 +205,10 @@ test("non-200 status, malformed payloads, timeout and network errors return erro
   expect(await judgeWithGemini(baseInput(), { model: "google/gemini-decision-1", apiKey: KEY, fetch: status.fetcher }))
     .toMatchObject({ error: "status 503" });
 
-  for (const payload of [null, [], {}, { answers: {} }, { answers: { routing: { choice: "fast" } } }]) {
+  for (const payload of [null, [], {}, { answers: {} }, { answers: { addressed: { choice: "to_assistant" } } }]) {
     const bad = fakeFetch(async () => ok(payload));
     expect(await judgeWithGemini(baseInput(), { model: "google/gemini-decision-1", apiKey: KEY, fetch: bad.fetcher }))
-      .toMatchObject({ error: "no routing answer" });
+      .toMatchObject({ error: "no addressed answer" });
   }
 
   const badJson = fakeFetch(async () => new Response("not-json", { status: 200 }));

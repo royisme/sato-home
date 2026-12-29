@@ -1,62 +1,57 @@
-// Whether an owner message on voice wakes the brain (k-jev-1, k-jevoff-1, section 2a "The mouth and
-// the brain"). The mouth always answers; JEV (`controller/judge.ts`) can only wake the brain, never
-// keep it asleep by itself, because the mouth may hand the words to it (its `[BRAIN]` mark,
-// k-mouthroute-1). Two states of the conversation wake the brain without asking JEV, because the tool
-// that settles them only the brain has: a held command and an open task question. An owner answering
-// the brain's own words is read by JEV, which gets the last four lines, and by the mouth, which can
-// hand them on; the brain speaking last is not such a state, because on voice it always speaks last
-// (k-wakestate-1). `controller.judge.model: "off"` makes no JEV call (k-jevoff-1), and a missing
-// magpie endpoint is no wake either: the brain then wakes only by those states or the mouth's
-// hand-off. An error or a timeout of JEV still wakes the brain.
+// Whether an owner message on voice was said to the agent (k-gate-1, section 2a "JEV decides whether the agent
+// speaks"). JEV (`controller/judge.ts`) gets one fixed question, the last four lines with words and the agent's name; when
+// it says "not said to the assistant" with a confidence of `SILENT_AT` or more, the agent stays silent and the brain
+// sleeps. Every other answer, an error, the timeout and no endpoint leave the message to the mouth and its marks. JEV
+// never wakes the brain. Two states of the conversation do, without asking JEV, because the owner most likely answers
+// them and only the brain has the tool that settles them: a held command and an open task question.
+// `controller.judge.model: "off"` makes no JEV call (k-jevoff-1). No code here reads the words.
 //
-// Caller: `run.ts`, which passes the result to `coordinator/intake.ts` as its `judge`. A test passes a
+// Caller: `wiring/controller.ts`, which passes the result to `coordinator/intake.ts` as its `judge`. A test passes a
 // temp database and a scripted `ask`.
 
 import type { SqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite";
 import { hasHeldCommand } from "../agent/held-commands";
 import { hasOpenQuestion } from "../agent/questions";
-import { judge, JUDGE_NO_ENDPOINT, JUDGE_TIMEOUT, type JudgeAnswer, type JudgeLine } from "../controller/judge";
+import { isGeminiDecisionModel, judge, JUDGE_NO_ENDPOINT, JUDGE_TIMEOUT, type JudgeAnswer, type JudgeInput, type JudgeLine } from "../controller/judge";
 import { SAID_SQL } from "./heard";
-import { readFloor, saidText, type Conv, type EventKind } from "./journal";
-import type { JudgeDecision } from "./intake";
+import { readFloor, saidText, SILENT_MARKER, type Conv, type EventKind } from "./journal";
+import type { JudgeAsked, JudgeDecision } from "./intake-types";
 
-export type { JudgeDecision };
-
-/** The least confidence at which `fast` or `clarify` keeps the brain asleep. */
-export const CONFIDENT = 0.8;
+/** The least confidence at which `not_to_assistant` keeps the agent silent; measured with the question (k-gate-1). */
+export const SILENT_AT = 0.5;
 /** The lines of the conversation the judge reads before the message, and the characters of each. */
 const LINES = 4;
 const LINE_CUT = 300;
+/** The white space a model may write before `[SILENT]`; SQLite's own `ltrim` takes only spaces off. */
+const BLANKS = " \t\r\n";
 
-export type WakeReason = "judged" | "held" | "question" | "off" | "error" | "timeout" | "no_endpoint";
+export type JudgeReason = "judged" | "held" | "question" | "off" | "error" | "timeout" | "no_endpoint";
 
-/** The rule on JEV's answer: only a confident `fast` or `clarify`, or no endpoint at all, leaves the brain asleep. */
-export function wakesBrain(answer: JudgeAnswer): { woken: boolean; reason: WakeReason } {
-  if ("error" in answer) {
-    // No endpoint is no JEV at all (k-jevoff-1): the wake stays with the state rules and the hand-off.
-    if (answer.error === JUDGE_NO_ENDPOINT) return { woken: false, reason: "no_endpoint" };
-    return { woken: true, reason: answer.error === JUDGE_TIMEOUT ? "timeout" : "error" };
-  }
-  return { woken: !((answer.choice === "fast" || answer.choice === "clarify") && answer.confidence >= CONFIDENT), reason: "judged" };
-}
+const reasonOf = (answer: JudgeAnswer): JudgeReason => {
+  if (!("error" in answer)) return "judged";
+  if (answer.error === JUDGE_NO_ENDPOINT) return "no_endpoint";
+  return answer.error === JUDGE_TIMEOUT ? "timeout" : "error";
+};
 
 export type BrainJudgeDeps = {
   database: SqliteDatabase;
-  /** The judge's model, read at each message so the owner's change applies at once. */
+  /** The judge's model, read once for each message so the owner's change applies at once. */
   model(): string;
+  /** The agent's name for the question, read for each one; absent or undefined: the question names nobody. */
+  name?(): string | undefined;
   onStage(stage: string, fields?: Record<string, unknown>): void;
   /** Gemini API key for direct google/* decision models (k-geminidecision-1). */
   geminiKey?: string;
   /** The call to JEV; a test replaces it. */
-  ask?(input: { text: string; lines: JudgeLine[]; signal: AbortSignal; audio?: Int16Array }, model: string): Promise<JudgeAnswer>;
+  ask?(input: JudgeInput, model: string): Promise<JudgeAnswer>;
 };
 
-/** The `judge` of intake: whether the brain is woken for the owner message `seq`, plus an optional voice tone. */
+/** The `judge` of intake: whether the owner message `seq` was said to the agent, plus an optional voice tone. */
 export function createBrainJudge(deps: BrainJudgeDeps) {
   const ask = deps.ask ?? ((input, model) => judge(input, { model, ...(deps.geminiKey === undefined ? {} : { geminiKey: deps.geminiKey }) }));
-  const stage = (conv: Conv, seq: number, woken: boolean, reason: WakeReason, answer?: JudgeAnswer, model?: string) =>
+  const stage = (conv: Conv, seq: number, { silent, woken }: JudgeDecision, reason: JudgeReason, answer?: JudgeAnswer, model?: string) =>
     deps.onStage("judge", {
-      conv, seq, woken, reason, ...(answer === undefined ? {} : { ms: answer.ms, model }),
+      conv, seq, silent, woken, reason, ...(answer === undefined ? {} : { ms: answer.ms, model }),
       ...(answer !== undefined && "error" in answer && reason === "error" ? { error: answer.error } : {}),
       ...(answer === undefined || "error" in answer ? {} : {
         choice: answer.choice,
@@ -66,42 +61,57 @@ export function createBrainJudge(deps: BrainJudgeDeps) {
     });
 
   /** The states in which the brain is woken with no question to JEV, in the rule's order. */
-  async function wokenAlready(conv: Conv): Promise<WakeReason | undefined> {
+  async function wokenAlready(conv: Conv): Promise<JudgeReason | undefined> {
     if (await hasHeldCommand(deps.database, conv)) return "held";
     if (await hasOpenQuestion(deps.database, conv)) return "question";
     return undefined;
   }
 
-  return async (conv: Conv, seq: number, text: string, signal: AbortSignal, audio?: Int16Array): Promise<JudgeDecision> => {
-    const reason = await wokenAlready(conv);
-    if (reason !== undefined) {
-      stage(conv, seq, true, reason);
-      return { woken: true };
-    }
-    // "off" (k-jevoff-1): no JEV call; the wake stays with the state rules above and the mouth's hand-off.
-    const model = deps.model();
-    if (model === "off") {
-      stage(conv, seq, false, "off");
-      return { woken: false };
-    }
-    // The lines after the conversation's newest `reset` only (k-turnabort-1): what was said before a
-    // reset is not what was just said. A `summary` compacts history and does not cut here, because the
-    // last four lines are still the last lines said.
+  /**
+   * The newest lines with words before the message, after the conversation's newest `reset` only (k-turnabort-1): what was
+   * said before a reset is not what was just said. A `summary` compacts history and does not cut here, because the last
+   * four lines are still the last lines said. The agent's silent rows are left out before the limit, so they push no line
+   * out (k-gate-1).
+   */
+  async function linesBefore(conv: Conv, seq: number): Promise<JudgeLine[]> {
     const { reset } = await readFloor(deps.database, conv);
     const rows = await deps.database.all<{ kind: EventKind; payload: string }>(
-      `SELECT kind, payload FROM ha_events WHERE conv = ? AND kind IN ('owner_said', 'agent_said') AND seq < ? AND seq > ? AND ${SAID_SQL} != '' ORDER BY seq DESC LIMIT ?`,
-      conv, seq, reset, LINES,
+      `SELECT kind, payload FROM (SELECT seq, kind, payload, ${SAID_SQL} AS said FROM ha_events
+          WHERE conv = ? AND kind IN ('owner_said', 'agent_said') AND seq < ? AND seq > ?)
+        WHERE said != '' AND NOT (kind = 'agent_said' AND (trim(said, ?) = '' OR instr(ltrim(said, ?), ?) = 1)) ORDER BY seq DESC LIMIT ?`,
+      conv, seq, reset, BLANKS, BLANKS, SILENT_MARKER, LINES,
     );
-    const lines = rows.reverse().map((row): JudgeLine => ({
+    return rows.reverse().map((row): JudgeLine => ({
       who: row.kind === "owner_said" ? "owner" : "agent",
       text: saidText({ kind: row.kind, payload: JSON.parse(row.payload) as Record<string, unknown> }).slice(0, LINE_CUT),
     }));
-    const answer = await ask({ text, lines, signal, ...(audio === undefined ? {} : { audio }) }, model);
+  }
+
+  async function decide(model: string, conv: Conv, seq: number, text: string, signal: AbortSignal, audio?: Int16Array): Promise<JudgeDecision> {
+    const state = await wokenAlready(conv);
+    if (state !== undefined || model === "off") {
+      const decision = { silent: false, woken: state !== undefined };
+      stage(conv, seq, decision, state ?? "off");
+      return decision;
+    }
+    const lines = await linesBefore(conv, seq);
+    const name = deps.name?.();
+    const answer = await ask({ text, lines, signal, ...(audio === undefined ? {} : { audio }), ...(name === undefined ? {} : { name }) }, model);
     // A cut during the wait is the caller's: no decision was made, so no line says one was.
-    if (signal.aborted) return { woken: true };
-    const decided = wakesBrain(answer);
-    stage(conv, seq, decided.woken, decided.reason, answer, model);
-    const tone = "error" in answer ? undefined : answer.tone;
-    return { woken: decided.woken, ...(tone === undefined ? {} : { tone }) };
+    if (signal.aborted) return { silent: false, woken: false };
+    const answered = "error" in answer ? undefined : answer;
+    const decision: JudgeDecision = {
+      silent: answered?.choice === "not_to_assistant" && answered.confidence >= SILENT_AT,
+      woken: false,
+      ...(answered?.tone === undefined ? {} : { tone: answered.tone }),
+    };
+    stage(conv, seq, decision, reasonOf(answer), answer, model);
+    return decision;
+  }
+
+  return (conv: Conv, seq: number, text: string, signal: AbortSignal, audio?: Int16Array): JudgeAsked => {
+    // Read before any wait, so `hears`, the call and its log line are about one model.
+    const model = deps.model();
+    return { hears: isGeminiDecisionModel(model) && audio !== undefined && audio.length > 0, decision: decide(model, conv, seq, text, signal, audio) };
   };
 }

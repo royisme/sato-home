@@ -26,8 +26,9 @@
 //
 // The mouth marks each reply (`controller/mouth-route.ts`, k-mouthroute-1): `[BRAIN]` wakes the brain for the one
 // think row at the reply's end, also when the reply is cut after the mark, and so does a mouth that failed its last
-// attempt. The judge (k-jev-1), before the mouth's first attempt, can wake it too, never keep it asleep; a cut during
-// its wait ends the attempt with no text and wakes nobody. Each mouth attempt is told what the brain works on.
+// attempt. The judge (k-gate-1) is asked as the mouth's first attempt starts, and `mouth-gate.ts` holds the mouth until
+// its answer: words not said to the agent get one silent row and wake nobody. A cut during the wait ends the attempt
+// with no text and wakes nobody. Each mouth attempt is told what the brain works on.
 //
 // The members a page message names (k-bot-1, in a thread only) answer one turn each, in the order
 // picked, inside the message's one tail; a cut or a failed turn ends the sequence, and with no name,
@@ -40,11 +41,12 @@
 // `talk`, calls `wakeThrough` with a scripted wake delivery, and passes `think`, the clock and timers.
 
 import { unspokenYet } from "./heard";
-import { isSilentReply, isThread, type Conv, type OwnConv } from "./journal";
+import { isSilentReply, isThread, SILENT_MARKER, type Conv, type OwnConv } from "./journal";
 import { decide, type ConvState, type Medium } from "./busy";
 import type { VoiceTone } from "../types";
 import { recordOwnerWords } from "../executor/owner-words";
 import { createVoiceJoin } from "./voice-join";
+import { behindGate } from "./mouth-gate";
 import { isTerminalOverflow } from "../controller/context-overflow";
 import type { Route } from "../controller/mouth-route";
 import type { BrainState } from "../controller/mouth-view";
@@ -68,7 +70,7 @@ export const QUIET_TAIL_MS = 1500;
 
 export type Intake = ReturnType<typeof createIntake>;
 
-/** What wakes the brain for one owner message on voice: the judge, the mouth's mark or a failed mouth; once woken it stays so (k-mouthroute-1). */
+/** What wakes the brain for one owner message on voice: a held command or an open question (the judge's `woken`), the mouth's mark or a failed mouth; once woken it stays so (k-mouthroute-1, k-gate-1). */
 type Waking = { woken: boolean; route?: Route; tone?: VoiceTone };
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -253,7 +255,7 @@ export function createIntake(deps: IntakeDeps) {
     })();
   }
 
-  /** The judge or the mouth wakes the brain, and what woke it survives every attempt of this message (k-handoff-1). */
+  /** The attempts of one turn, the mouth's first behind the judge's gate (k-gate-1); what woke the brain survives every attempt of this message (k-handoff-1). */
   async function* attempts(conv: Conv, seq: number, text: string, options: OwnerOptions, brain: Waking, mind: "mouth" | "brain", identity?: string): AsyncIterable<string> {
     const { onSegmentEnd, tag, spoken } = options;
     // A cut turn's row: what the owner got of it, and the bot that spoke it (k-bot-1).
@@ -267,16 +269,15 @@ export function createIntake(deps: IntakeDeps) {
       // A failed attempt's mark is not this one's; the wake it decided stays.
       brain.route = undefined;
       let said = "";
-      try {
-        // The judge decides whether the brain is woken, once, on the first attempt (k-jev-1, k-geminidecision-1); a cut during its wait ends the attempt with no text and wakes nobody.
-        if (mind === "mouth" && attempt === 1 && deps.judge !== undefined) {
-          const decision = await deps.judge(conv, seq, text, controller.signal, options.audio);
-          if (decision.woken && !controller.signal.aborted) brain.woken = true;
-          if (!controller.signal.aborted && decision.tone !== undefined) brain.tone = decision.tone;
-        }
+      let silenced = false;
+      const onRoute = (route: Route): void => {
+        brain.route = route;
+        if (route === "brain") brain.woken = true;
+      };
+      const talk = (signal: AbortSignal, mark: (route: Route) => void): AsyncIterable<string> => {
         const state = brainState(conv);
-        const input = {
-          conv, seq, text, signal: controller.signal,
+        return deps.talk({
+          conv, seq, text, signal,
           ...(tag === undefined ? {} : { tag }),
           ...(brain.tone === undefined ? {} : { tone: brain.tone }),
           ...(spoken === undefined ? {} : { spoken }),
@@ -285,17 +286,28 @@ export function createIntake(deps: IntakeDeps) {
           ...(options.asked === undefined ? {} : { asked: options.asked }),
           ...(mind === "mouth" ? { mouth: {
             ...(state === undefined ? {} : { brain: state }),
-            onRoute: (route: Route) => {
-              brain.route = route;
-              if (route === "brain") brain.woken = true;
-            },
+            onRoute: mark,
           } } : {}),
-        };
-        if (!controller.signal.aborted) {
-          for await (const delta of deps.talk(input)) {
-            said += delta;
-            yield delta;
-          }
+        });
+      };
+      try {
+        const words = mind === "mouth" && attempt === 1 && deps.judge !== undefined
+          ? behindGate({
+              asked: deps.judge(conv, seq, text, controller.signal, options.audio), owner: controller.signal, talk, onRoute,
+              onAnswer: (answer) => { brain.woken = answer.woken; brain.tone = answer.tone; },
+              onSilent: () => { silenced = true; },
+            })
+          : talk(controller.signal, onRoute);
+        for await (const delta of words) {
+          said += delta;
+          yield delta;
+        }
+        // Not said to the agent (k-gate-1): the same row and marker as the mouth's own silence (`controller/turn.ts`).
+        if (silenced) {
+          brain.route = "silent";
+          await deps.journal.add({ kind: "agent_said", conv, payload: { reply_to: seq, full: SILENT_MARKER, heard: "", interrupted: false, mind, route: "silent" } });
+          yield SILENT_MARKER;
+          return;
         }
         // A cut mouth reply records nothing heard: only the voice room knows what played, and its report sets it (d-issues-2, #135).
         if (controller.signal.aborted && !stopping) await cutRow(said);

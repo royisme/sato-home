@@ -14,6 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  agentName,
   BOT_CAP,
   botFileText,
   botName,
@@ -32,6 +33,29 @@ import {
   withHeader,
   withMembers,
 } from "./persona";
+
+test("agentName reads the name line of IDENTITY.md up to a bracket, and gives none for no file, no line or a blank name (k-gate-1)", () => {
+  const { root, live } = templateWith();
+  try {
+    mkdirSync(live, { recursive: true });
+    rmSync(join(live, "IDENTITY.md"), { force: true });
+    expect(agentName(live)).toBeUndefined();
+    const cases: [string, string | undefined][] = [
+      ["# IDENTITY\n\n- Name: Jarvis\n- Vibe: calm\n", "Jarvis"],
+      ["- Name: Luka (卢卡; formerly Jarvis)\n", "Luka"],
+      ["- Name:  Luka  \r\n- Vibe: calm\r\n", "Luka"],
+      ["# IDENTITY\n\n- Vibe: calm. Her - Name: is not a line\n", undefined],
+      ["- Name:\n- Vibe: calm\n", undefined],
+      ["- Name: (fill in)\n", undefined],
+    ];
+    for (const [text, name] of cases) {
+      write(join(live, "IDENTITY.md"), text);
+      expect(agentName(live)).toBe(name);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 test("readThread parses only the leading headers, keeping first values and ordinary text", () => {
   // Purpose: prove k-space-1 headers do not leak into text or change legacy model splitting.

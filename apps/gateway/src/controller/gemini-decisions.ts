@@ -1,15 +1,17 @@
 // Direct Google Gemini Decisions API judge (k-geminidecision-1): calls Google's v1beta/decisions
 // endpoint with the conversation text and, on voice turns, the owner's 16 kHz mono PCM encoded as
-// WAV to get both routing and vocal tone in one request. A failure never throws: it returns an
-// `error` answer with the API key scrubbed.
+// WAV to get both the addressed answer and the vocal tone in one request. A failure never throws: it
+// returns an `error` answer with the API key scrubbed. The question and the conversation's form are
+// both judges' (k-gate-1).
 //
-// Caller: `controller/judge.ts`. Tests pass a fake `fetch` and test key.
+// Callers: `controller/judge.ts` and `config/distribution.private.ts`. Tests pass a fake `fetch` and test key.
 
 import type { VoiceTone } from "../types";
 import { wav } from "../voice/wav";
 
 export type JudgeLine = { who: "owner" | "agent"; text: string };
-export type JudgeInput = { text: string; lines: JudgeLine[]; signal: AbortSignal; audio?: Int16Array };
+/** `name` is the agent's, for the question; absent: the question names nobody. */
+export type JudgeInput = { text: string; lines: JudgeLine[]; signal: AbortSignal; audio?: Int16Array; name?: string };
 export type JudgeAnswer = { choice: string; confidence: number; ms: number; tone?: VoiceTone } | { error: string; ms: number };
 
 export type GeminiDecisionDeps = {
@@ -20,25 +22,28 @@ export type GeminiDecisionDeps = {
 
 /** Google's REST endpoint for Gemini decision models; the API key goes in a header, never the URL. */
 export const GEMINI_DECISIONS_URL = "https://generativelanguage.googleapis.com/v1beta/decisions";
-/** The error texts the wake rule tells apart from any other failure. */
+/** The error texts the judge's log line tells apart from any other failure. */
 export const JUDGE_TIMEOUT = "timeout";
 export const JUDGE_NO_ENDPOINT = "no_endpoint";
 
-/** The judge's whole wait (section 2a); it adds this much at most before the mouth's first word. */
+/** The judge's whole wait (section 2a): the mouth's first word is held this long at most. */
 export const JUDGE_TIMEOUT_MS = 1000;
 /** Trailing audio window cap: 30 seconds at 16 kHz mono PCM16. */
 const MAX_AUDIO_SAMPLES = 16_000 * 30;
 /** Provider prefix stripped before sending the bare Gemini model id to Google's API. */
 const GOOGLE_PREFIX = "google/";
 
-/** What each routing choice means to the judge: host text that picks which mind gets the message, never what is said. */
-export const ROUTING_CRITERIA = {
-  fast: "a short chat answer, no research or tools",
-  big: "needs research, tools, code, or careful reasoning",
-  clarify: "the message is unclear",
-};
+/** The one question for both judges (k-gate-1): was the last line said to the agent? The texts are the measured ones (`docs/items/k-gate-1.evidence.md`). */
+export const addressedQuestion = (name?: string) => ({
+  type: "choice",
+  instructions: `A voice assistant${name === undefined ? "" : ` named ${name}`} stands on a desk in a home. Its microphone hears everything in the room: talk between people, phone calls, a TV, a language lesson. Decide if the last line was said to the assistant.`,
+  criteria: {
+    to_assistant: `said to the assistant: ${name === undefined ? "" : "its name, "}a request, a question for it, a greeting, or a reply to what it just said`,
+    not_to_assistant: "not said to the assistant: people talking to each other, a call, a lesson, a TV, or a scrap of talk",
+  },
+});
 
-/** Acoustic vocal tone choices evaluated alongside routing when voice audio is present. */
+/** Acoustic vocal tone choices evaluated alongside the addressed question when voice audio is present. */
 export const TONE_CRITERIA = {
   neutral: "calm, matter-of-fact, ordinary conversational tone",
   happy: "warm, cheerful, amused, or excited tone",
@@ -49,9 +54,9 @@ export const TONE_CRITERIA = {
   whispered: "very quiet, hushed, or whispered voice",
 } as const;
 
-/** Formats recent conversation lines followed by the owner's latest message for a judge call. */
+/** Formats recent conversation lines followed by the latest message for a judge call; a microphone proves no speaker, so an owner line is the room's voice (k-gate-1). */
 export function formatJudgeConversation(input: Pick<JudgeInput, "text" | "lines">): string {
-  return [...input.lines.map((line) => `${line.who}: ${line.text}`), `owner: ${input.text}`].join("\n");
+  return [...input.lines, { who: "owner", text: input.text }].map((line) => `${line.who === "owner" ? "voice in the room" : "assistant"}: ${line.text}`).join("\n");
 }
 
 export async function judgeWithGemini(input: JudgeInput, deps: GeminiDecisionDeps): Promise<JudgeAnswer> {
@@ -64,7 +69,7 @@ export async function judgeWithGemini(input: JudgeInput, deps: GeminiDecisionDep
   try {
     const conversationText = formatJudgeConversation(input);
     const model = deps.model.startsWith(GOOGLE_PREFIX) ? deps.model.slice(GOOGLE_PREFIX.length) : deps.model;
-    const routingQuestion = { type: "choice", instructions: "Route the owner's latest message.", criteria: ROUTING_CRITERIA };
+    const question = addressedQuestion(input.name);
     const payloadBody = hasAudio
       ? {
           model,
@@ -79,7 +84,7 @@ export async function judgeWithGemini(input: JudgeInput, deps: GeminiDecisionDep
             },
           ],
           questions: {
-            routing: routingQuestion,
+            addressed: question,
             tone: {
               type: "choice",
               instructions: "Classify the speaker's acoustic vocal tone and emotion from the audio alone. Report only vocal tone, not intent or addressee.",
@@ -90,7 +95,7 @@ export async function judgeWithGemini(input: JudgeInput, deps: GeminiDecisionDep
       : {
           model,
           input: conversationText,
-          questions: { routing: routingQuestion },
+          questions: { addressed: question },
         };
     const response = await (deps.fetch ?? fetch)(GEMINI_DECISIONS_URL, {
       method: "POST",
@@ -104,11 +109,11 @@ export async function judgeWithGemini(input: JudgeInput, deps: GeminiDecisionDep
     const answers = typeof raw === "object" && raw !== null && "answers" in raw
       ? (raw as { answers?: unknown }).answers
       : undefined;
-    const routing = typeof answers === "object" && answers !== null && "routing" in answers
-      ? (answers as { routing?: { choice?: unknown; confidence?: unknown } }).routing
+    const addressed = typeof answers === "object" && answers !== null && "addressed" in answers
+      ? (answers as { addressed?: { choice?: unknown; confidence?: unknown } }).addressed
       : undefined;
-    if (typeof routing?.choice !== "string" || typeof routing.confidence !== "number") {
-      return { error: "no routing answer", ms: Date.now() - start };
+    if (typeof addressed?.choice !== "string" || typeof addressed.confidence !== "number") {
+      return { error: "no addressed answer", ms: Date.now() - start };
     }
     const rawTone = hasAudio && typeof answers === "object" && answers !== null && "tone" in answers
       ? (answers as { tone?: { choice?: unknown; confidence?: unknown } }).tone
@@ -120,8 +125,8 @@ export async function judgeWithGemini(input: JudgeInput, deps: GeminiDecisionDep
         ? { label: rawTone.choice, confidence: rawTone.confidence }
         : undefined;
     return {
-      choice: routing.choice,
-      confidence: routing.confidence,
+      choice: addressed.choice,
+      confidence: addressed.confidence,
       ms: Date.now() - start,
       ...(tone === undefined ? {} : { tone }),
     };

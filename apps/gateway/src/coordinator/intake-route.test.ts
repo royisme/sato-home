@@ -1,4 +1,4 @@
-// Purpose: on voice with two minds the mouth's mark, the judge or a failed mouth wakes the brain, a cut keeps what was known, a retry's marker is never spoken, and the mouth is told what its brain works on (k-mouthroute-1).
+// Purpose: on voice with two minds the mouth's mark, a held command, an open question or a failed mouth wakes the brain, a cut keeps what was known, a retry's marker is never spoken, and the mouth is told what its brain works on (k-mouthroute-1).
 import { beforeAll, expect, test } from "bun:test";
 import { initializeLogger, llm } from "@livekit/agents";
 import { HomeLLM } from "../channels/voice/home-llm";
@@ -7,8 +7,8 @@ import type { Route } from "../controller/mouth-route";
 import type { BrainState } from "../controller/mouth-view";
 import type { TurnInput } from "../controller/turn";
 import { createBrainJudge } from "./brain-judge";
-import { createIntake, type JudgeDecision } from "./intake";
-import { createJournal, type Conv } from "./journal";
+import { createIntake, type IntakeDeps } from "./intake";
+import { createJournal } from "./journal";
 
 beforeAll(() => { initializeLogger({ pretty: false, level: "silent" }); });
 
@@ -28,7 +28,7 @@ const aborted = (signal: AbortSignal) => new Promise<void>((resolve) => {
 });
 
 /** Intake with a scripted mouth and the think rows and `brain_wake` lines it gives. */
-const rig = (db: Db, mouth: (input: TurnInput) => AsyncIterable<string>, judge: (conv: Conv, seq: number, text: string, signal: AbortSignal) => Promise<JudgeDecision>) => {
+const rig = (db: Db, mouth: (input: TurnInput) => AsyncIterable<string>, judge: IntakeDeps["judge"]) => {
   const thinks: number[] = [];
   const wakes: unknown[] = [];
   const intake = createIntake({
@@ -40,11 +40,11 @@ const rig = (db: Db, mouth: (input: TurnInput) => AsyncIterable<string>, judge: 
 };
 
 /** The real judge with its model off, or with an answer of JEV. */
-const judgeOf = (db: Db, choice?: "big" | "fast") => {
+const judgeOf = (db: Db, choice?: "to_assistant" | "not_to_assistant") => {
   let asked = 0;
   const judge = createBrainJudge({
     database: db.database, model: () => (choice === undefined ? "off" : "scripted"), onStage: () => {},
-    ask: async () => { asked += 1; return { choice: choice ?? "fast", confidence: 1, ms: 1 }; },
+    ask: async () => { asked += 1; return { choice: choice ?? "to_assistant", confidence: 1, ms: 1 }; },
   });
   return { judge, asked: () => asked };
 };
@@ -83,17 +83,18 @@ test("with the judge off only the mark [BRAIN] wakes the brain, a held command o
   }
 });
 
-test("a judge that says yes wakes the brain for any mark, and one that says no leaves it to the mark", async () => {
-  for (const choice of ["big", "fast"] as const) {
+test("to_assistant leaves every mark to the mouth, and not_to_assistant is silent and wakes nobody for any mark (k-gate-1)", async () => {
+  for (const choice of ["to_assistant", "not_to_assistant"] as const) {
     for (const route of ROUTES) {
       const db = await openDb(":memory:");
       try {
         const { judge, asked } = judgeOf(db, choice);
         const r = rig(db, reply(route), judge);
-        await drain(r.intake.owner("page", "words"));
-        const woken = choice === "big" || route === "brain";
+        const silent = choice === "not_to_assistant";
+        expect(await drain(r.intake.owner("page", "words"))).toBe(silent || route === "silent" ? "[SILENT]" : "好。");
+        const woken = !silent && route === "brain";
         expect([choice, route, r.thinks]).toEqual([choice, route, woken ? [1] : []]);
-        expect(r.wakes).toEqual([{ conv: "page", seq: 1, route, woken }]);
+        expect(r.wakes).toEqual([{ conv: "page", seq: 1, route: silent ? "silent" : route, woken }]);
         expect(asked()).toBe(1);
       } finally {
         await db.close();

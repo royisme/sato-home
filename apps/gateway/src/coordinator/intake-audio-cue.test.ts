@@ -27,9 +27,9 @@ describe("intake dual-mind voice tone", () => {
 
       const intake = createIntake({
         journal,
-        judge: async (_conv, _seq, _text, _signal, givenAudio) => {
+        judge: (_conv, _seq, _text, _signal, givenAudio) => {
           seenAudio.push(givenAudio);
-          return { woken: true, tone };
+          return { hears: true, decision: Promise.resolve({ silent: false, woken: true, tone }) };
         },
         talk: async function* (input) {
           mouthInputs.push(input);
@@ -66,7 +66,7 @@ describe("intake dual-mind voice tone", () => {
 
       const intake = createIntake({
         journal,
-        judge: async () => ({ woken: false, tone }),
+        judge: () => ({ hears: true, decision: Promise.resolve({ silent: false, woken: false, tone }) }),
         talk: async function* (input) {
           mouthInputs.push(input);
           if (input.text === "actually book it") input.mouth?.onRoute("brain");
@@ -101,7 +101,7 @@ describe("intake dual-mind voice tone", () => {
 
       const intake = createIntake({
         journal,
-        judge: async () => ({ woken }),
+        judge: () => ({ hears: true, decision: Promise.resolve({ silent: false, woken }) }),
         talk: async function* (input) {
           mouthInputs.push(input);
           yield "ok";
@@ -124,7 +124,7 @@ describe("intake dual-mind voice tone", () => {
     }
   });
 
-  test("an aborted turn during judge wait neither injects tone nor wakes brain", async () => {
+  test("an aborted turn during the wait for a judge that hears starts no mouth and neither injects tone nor wakes brain", async () => {
     const db = await openDb(":memory:");
     try {
       const journal = createJournal(db.database);
@@ -141,10 +141,9 @@ describe("intake dual-mind voice tone", () => {
 
       const intake = createIntake({
         journal,
-        judge: async () => {
+        judge: () => {
           releaseJudge();
-          await decisionGate;
-          return { woken: true, tone: { label: "happy", confidence: 0.9 } };
+          return { hears: true, decision: decisionGate.then(() => ({ silent: false, woken: true, tone: { label: "happy", confidence: 0.9 } })) };
         },
         talk: async function* () {
           talkCalled = true;

@@ -173,6 +173,21 @@ export function loadPersona(personaDir: string, onStage: Stage = () => {}, files
   return `${head}\n${TRUNCATED}`;
 }
 
+/**
+ * The agent's name (k-gate-1): the text after `- Name:` in IDENTITY.md, up to the first `(` or the end of the line.
+ * Undefined when the file cannot be read, has no such line, or the name is blank. It must not match a `Name:` inside
+ * other text, so the line starts with the dash.
+ */
+export function agentName(personaDir: string): string | undefined {
+  try {
+    const name = /^- Name:([^(\r\n]*)/m.exec(readFileSync(join(personaDir, "IDENTITY.md"), "utf8"))?.[1]?.trim();
+    return name === "" ? undefined : name;
+  } catch {
+    // No readable file is no name: the judge's question then names nobody.
+    return undefined;
+  }
+}
+
 /** The thread whose file `file` is (`threads/<name>.md`, the name one that passes `threadName` unchanged), or undefined. */
 export function threadOfFile(file: string): string | undefined {
   if (!file.startsWith(`${THREADS_DIR}/`) || !file.endsWith(".md")) return undefined;

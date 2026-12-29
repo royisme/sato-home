@@ -274,7 +274,7 @@ const en = {
   "models.mouth": "Voice mouth",
   "models.mouth.hint": "The small voice model that answers voice first.",
   "models.judge": "Hearing judge",
-  "models.judge.hint": "Decides whether voice wakes the brain.",
+  "models.judge.hint": "Decides whether voice was meant for the agent. If not, it stays silent.",
   "models.judge.off": "Off",
   "models.task": "Background task",
   "models.task.hint": "The default model of the next task.",

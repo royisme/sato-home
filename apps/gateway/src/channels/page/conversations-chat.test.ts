@@ -22,7 +22,7 @@ async function setup() {
   const firstStarted = Promise.withResolvers<void>();
   const releaseFirst = Promise.withResolvers<void>();
   const idle = Promise.withResolvers<void>();
-  const judge = mock(async () => ({ woken: true }));
+  const judge = mock(() => ({ hears: false, decision: Promise.resolve({ silent: false, woken: true }) }));
   const intake = createIntake({ journal, judge, async *talk(input) {
     turns.push(input);
     if (input.text === "First question") {

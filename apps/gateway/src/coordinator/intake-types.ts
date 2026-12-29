@@ -6,8 +6,15 @@ import type { TurnInput } from "../controller/turn";
 import type { VoiceTone } from "../types";
 import type { Conv, Journal, ThreadConv } from "./journal";
 
-/** Result of the brain judge (k-geminidecision-1): whether to wake the brain and an optional voice tone shared by both minds. */
-export type JudgeDecision = { woken: boolean; tone?: VoiceTone };
+/**
+ * The judge's word on one owner message on voice (k-gate-1): `silent`, it was not said to the agent, so the agent says
+ * nothing and the brain sleeps; `woken`, a held command or an open task question gives it to the brain; neither, the mouth
+ * decides. `tone` is the voice's, for both minds (k-geminidecision-1).
+ */
+export type JudgeDecision = { silent: boolean; woken: boolean; tone?: VoiceTone };
+
+/** One question to the judge, given back at once. `hears`: the judge gets the audio and may give a tone, so the mouth's request waits for the answer. */
+export type JudgeAsked = { hears: boolean; decision: Promise<JudgeDecision> };
 
 export type IntakeDeps = {
   oneMind?(): boolean;
@@ -16,8 +23,8 @@ export type IntakeDeps = {
   talk(input: TurnInput): AsyncIterable<string>;
   /** The think row of an owner message on voice (k-mind-1, k-geminidecision-1): `run.ts` enqueues it for the brain. */
   think?(conv: Conv, seq: number, text: string, tone?: VoiceTone): Promise<void>;
-  /** Whether the brain is woken for an owner message on voice (k-jev-1, k-geminidecision-1, `coordinator/brain-judge.ts`), besides the mouth's own mark; absent: the mark alone. Called once, before the mouth's turn, under that turn's signal. */
-  judge?(conv: Conv, seq: number, text: string, signal: AbortSignal, audio?: Int16Array): Promise<JudgeDecision>;
+  /** Whether an owner message on voice was said to the agent (k-gate-1, `coordinator/brain-judge.ts`); absent: the mouth alone decides. Called once, as the mouth's first attempt starts, under that attempt's signal; no word is yielded before its answer. */
+  judge?(conv: Conv, seq: number, text: string, signal: AbortSignal, audio?: Int16Array): JudgeAsked;
   onStage?(stage: string, fields?: Record<string, unknown>): void;
   setTimer?(callback: () => void, ms: number): unknown;
   clearTimer?(handle: unknown): void;

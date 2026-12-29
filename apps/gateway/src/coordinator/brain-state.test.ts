@@ -7,7 +7,7 @@ import { nightFacts } from "../reach/night-send";
 import { createNotifier } from "../reach/notify";
 import { createDelivery, type DeliveryPort } from "./delivery";
 import { twoMinds, unspokenYet } from "./heard";
-import { createIntake } from "./intake";
+import { createIntake, type IntakeDeps } from "./intake";
 import { createJournal } from "./journal";
 
 const QUIET = { start: "22:00", end: "08:00", timeZone: "UTC" };
@@ -37,7 +37,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
  * scripts each brain turn by its number, from 1, and its whole text is written `unspoken` when it ends, as `controller/turn.ts`
  * does; `oneMind` is the live switch; a second rig over the `db` of the first is the gateway after a restart. `views` is what each mouth turn reads of the real journal, `brainViews` what each brain turn does.
  */
-const rig = async (script: { brain(turn: number, segmentEnd: () => void, signal: AbortSignal): AsyncIterable<string>; mouth?: string; send?: DeliveryPort["send"]; oneMind?(): boolean }, from?: Awaited<ReturnType<typeof openDb>>) => {
+const rig = async (script: { brain(turn: number, segmentEnd: () => void, signal: AbortSignal): AsyncIterable<string>; mouth?: string; send?: DeliveryPort["send"]; oneMind?(): boolean; judge?: IntakeDeps["judge"] }, from?: Awaited<ReturnType<typeof openDb>>) => {
   const db = from ?? await openDb(":memory:");
   const journal = createJournal(db.database, () => AT, script.oneMind);
   const notifier = createNotifier({ database: db.database, quiet: QUIET, now: () => AT });
@@ -54,7 +54,7 @@ const rig = async (script: { brain(turn: number, segmentEnd: () => void, signal:
     timeZone: "UTC", now: () => AT, oneMind: script.oneMind,
   };
   const intake: ReturnType<typeof createIntake> = createIntake({
-    journal, oneMind: script.oneMind, now: () => AT, setTimer: (callback) => quietTimers.push(callback), clearTimer: () => {},
+    journal, oneMind: script.oneMind, judge: script.judge, now: () => AT, setTimer: (callback) => quietTimers.push(callback), clearTimer: () => {},
     talk: (input) => {
       if (input.mouth === undefined) {
         brainTurns.push(input.text);
@@ -731,6 +731,28 @@ test("newer words that the mouth answered itself or was silent on do not withdra
     await settle();
     expect(t.spoken).toEqual([]);
     expect(await t.outcomes()).toEqual([]);
+    await t.speaking(false);
+    expect(t.spoken).toEqual(["明天有雨。"]);
+    expect(await t.outcomes()).toEqual(["sent"]);
+    expect(t.brainTurns).toHaveLength(1);
+  } finally {
+    await t.close();
+  }
+});
+
+test("words that the judge says were not for the agent do not withdraw an answer that waits, also when the mouth marks them for the brain (k-gate-1)", async () => {
+  const t = await rig({
+    mouth: "好的。", brain: async function* () { yield "明天有雨。"; },
+    judge: (_conv, _seq, text) => ({ hears: false, decision: Promise.resolve({ silent: text === "ask mum", woken: false }) }),
+  });
+  try {
+    await t.speaking(true);
+    await t.say("ask weather");
+    await settle();
+    expect(t.brainTurns).toHaveLength(1);
+    await t.say("ask mum");
+    await settle();
+    expect(t.spoken).toEqual([]);
     await t.speaking(false);
     expect(t.spoken).toEqual(["明天有雨。"]);
     expect(await t.outcomes()).toEqual(["sent"]);

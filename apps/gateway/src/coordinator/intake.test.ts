@@ -10,7 +10,7 @@ import { turnStream } from "../agent/conversation-fixture";
 import { fakeConversation, testOwnerTurns } from "../../test/harness";
 import { createController, type TurnInput } from "../controller/turn";
 import { createJournal, PAGE_LINE_KINDS, type Conv, type Journal } from "./journal";
-import { createIntake, QUIET_TAIL_MS, type JudgeDecision } from "./intake";
+import { createIntake, QUIET_TAIL_MS, type IntakeDeps } from "./intake";
 import { claimOwnerWords, clearOwnerWords, recentOwnerWords } from "../executor/owner-words";
 import { createReviewer } from "../executor/reviewer";
 import { TELEGRAM_TAG } from "../channels/telegram/telegram-tags";
@@ -428,6 +428,9 @@ const aborted = (signal: AbortSignal) => new Promise<void>((resolve) => {
   signal.addEventListener("abort", () => resolve(), { once: true });
 });
 
+/** A judge's answer that is there at once: the brain is woken or not, and the mouth may speak. */
+const judged = (woken: boolean) => ({ hears: false, decision: Promise.resolve({ silent: false, woken }) });
+
 /**
  * A voice rig for the two minds (k-mind-1): the scripted turn tells a wake (`[wake]` text) from an
  * owner turn; the brain may wait at `brainGate` before its words; `runWake` speaks the brain's words
@@ -440,7 +443,7 @@ const voiceRig = (database: Awaited<ReturnType<typeof openDb>>["database"], scri
   mouthWaitsForCut?: (text: string) => boolean;
   speak?: (signal: AbortSignal) => Promise<void>;
   onThink?: (conv: Conv, seq: number) => Promise<void>;
-  judge?: (conv: Conv, seq: number, text: string, signal: AbortSignal) => Promise<JudgeDecision>;
+  judge?: IntakeDeps["judge"];
 } = {}) => {
   const clock = fakeTimers();
   const inputs: TurnInput[] = [];
@@ -467,7 +470,7 @@ const voiceRig = (database: Awaited<ReturnType<typeof openDb>>["database"], scri
       await script.onThink?.(conv, seq);
     },
     // By default every owner message wakes the brain, so a test that is not about waking says nothing of it.
-    judge: script.judge ?? (async () => ({ woken: true })),
+    judge: script.judge ?? (() => judged(true)),
     setTimer: clock.setTimer,
     clearTimer: clock.clearTimer,
     now: () => 7000,
@@ -496,12 +499,12 @@ for (const conv of ["device", "page", "telegram"] as const) {
   test(`oneMind gives a ${conv} owner message one brain turn, with no judge, think row or pending mouth speech (k-onemind-1)`, async () => {
     const db = await openDb(":memory:");
     try {
-      let judged = 0;
-      const rig = voiceRig(db.database, { oneMind: () => true, judge: async () => { judged += 1; return { woken: true }; } });
+      let asks = 0;
+      const rig = voiceRig(db.database, { oneMind: () => true, judge: () => { asks += 1; return judged(true); } });
       expect(await drain(rig.intake.owner(conv, "owner words"))).toBe("re:owner words");
       expect(rig.inputs).toHaveLength(1);
       expect(rig.inputs[0]!.mouth).toBeUndefined();
-      expect(judged).toBe(0);
+      expect(asks).toBe(0);
       expect(rig.thinks).toEqual([]);
       // No channel speech report follows the reply: a mouth-pending hold would block this wake.
       await rig.intake.wake(conv, ["r1"]);
@@ -516,12 +519,12 @@ test("an owner's oneMind choice survives a retry and a switch change before the 
   const db = await openDb(":memory:");
   try {
     let enabled = true;
-    let judged = 0;
+    let asks = 0;
     let thinks = 0;
     const inputs: TurnInput[] = [];
     const intake = createIntake({
       journal: createJournal(db.database), oneMind: () => enabled,
-      judge: async () => { judged += 1; return { woken: true }; },
+      judge: () => { asks += 1; return judged(true); },
       think: async () => { thinks += 1; },
       talk: async function* (input) {
         inputs.push(input);
@@ -532,7 +535,7 @@ test("an owner's oneMind choice survives a retry and a switch change before the 
     });
     expect(await drain(intake.owner("device", "owner words"))).toBe("reply");
     expect(inputs.map((input) => input.mouth)).toEqual([undefined, undefined]);
-    expect(judged).toBe(0);
+    expect(asks).toBe(0);
     expect(thinks).toBe(0);
   } finally {
     await db.close();
@@ -738,10 +741,10 @@ test("a telegram owner turn is a brain turn with its tools and enqueues no think
 });
 
 test("a message the brain is not woken for writes no think row", async () => {
-  // Purpose (k-jev-1 item 4): the judge's false with an unmarked reply gives no think row; its true gives one.
+  // Purpose (k-jev-1 item 4): an unmarked reply gives no think row; the judge's `woken` (a held command, an open question) gives one.
   const db = await openDb(":memory:");
   try {
-    const rig = voiceRig(db.database, { judge: async (_conv, _seq, text) => ({ woken: text !== "hi" }) });
+    const rig = voiceRig(db.database, { judge: (_conv, _seq, text) => judged(text !== "hi") });
     expect(await drain(rig.intake.owner("device", "hi"))).toBe("re:hi");
     expect(await drain(rig.intake.owner("device", "weather?"))).toBe("re:weather?");
     expect(rig.thinks).toEqual([["device", 2, "weather?"]]);
@@ -755,7 +758,7 @@ test("the judge gets the conversation, the row's seq, the words and the turn's s
   const db = await openDb(":memory:");
   try {
     const calls: [Conv, number, string, boolean][] = [];
-    const rig = voiceRig(db.database, { judge: async (conv, seq, text, signal) => { calls.push([conv, seq, text, signal.aborted]); return { woken: false }; } });
+    const rig = voiceRig(db.database, { judge: (conv, seq, text, signal) => { calls.push([conv, seq, text, signal.aborted]); return judged(false); } });
     await drain(rig.intake.owner("telegram", "phone"));
     await drain(rig.intake.owner("device", "board"));
     await drain(rig.intake.owner("page", "page words"));
@@ -766,16 +769,16 @@ test("the judge gets the conversation, the row's seq, the words and the turn's s
   }
 });
 
-test("an abort during the judge starts no mouth turn and writes no think row, also when the owner's next words cut it", async () => {
+test("an abort during the judge stops the mouth turn, which says nothing, and writes no think row, also when the owner's next words cut it", async () => {
   // Purpose (k-jev-1 item 4, the architect's review): a cut during the judge's wait ends the attempt with no text; the judge answering true after the abort wakes nobody.
   const db = await openDb(":memory:");
   try {
-    const rig = voiceRig(db.database, { judge: async (_conv, _seq, text, signal) => { if (text === "stuck") { await aborted(signal); return { woken: true }; } return { woken: false }; } });
+    const rig = voiceRig(db.database, { judge: (_conv, _seq, text, signal) => text === "stuck" ? { hears: false, decision: aborted(signal).then(() => ({ silent: false, woken: true })) } : judged(false) });
     const first = drain(rig.intake.owner("device", "stuck"));
     await tick();
     await rig.intake.abort("device");
     expect(await first).toBe("");
-    expect(rig.inputs).toEqual([]);
+    expect(rig.inputs.map((input) => input.signal.aborted)).toEqual([true]);
     expect(rig.thinks).toEqual([]);
     const cutRow = (await rows(db.database)).filter((row) => row.kind === "agent_said").map((row) => JSON.parse(row.payload) as Record<string, unknown>);
     expect(cutRow).toEqual([{ reply_to: 1, full: "", heard: "", interrupted: true, mind: "mouth" }]);
@@ -785,7 +788,7 @@ test("an abort during the judge starts no mouth turn and writes no think row, al
     const next = drain(rig.intake.owner("device", "next"));
     expect(await stuck).toBe("");
     expect(await next).toBe("re:next");
-    expect(rig.log).toEqual(["mouth next"]);
+    expect(rig.log).toEqual(["mouth stuck", "mouth stuck", "mouth next"]);
     expect(rig.thinks).toEqual([]);
   } finally {
     await db.close();
@@ -796,7 +799,7 @@ test("the judge runs once on the first attempt: a failed turn runs again and its
   // Purpose (k-jev-1 item 4): the retry of a failed mouth turn neither asks the judge again nor wakes the brain it left asleep.
   const db = await openDb(":memory:");
   try {
-    let judged = 0;
+    let asks = 0;
     let attempts = 0;
     const thinks: number[] = [];
     let failed = false;
@@ -808,10 +811,10 @@ test("the judge runs once on the first attempt: a failed turn runs again and its
         if (!failed) { failed = true; throw new Error("model call failed"); }
         yield "ok";
       },
-      judge: async () => { judged += 1; return { woken: false }; },
+      judge: () => { asks += 1; return judged(false); },
     });
     expect(await drain(intake.owner("device", "hi"))).toBe("ok");
-    expect(judged).toBe(1);
+    expect(asks).toBe(1);
     expect(attempts).toBe(2);
     expect(thinks).toEqual([]);
   } finally {
